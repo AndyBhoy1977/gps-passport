@@ -1,0 +1,93 @@
+"""Tests: the same running, exported three different ways, must give the same numbers."""
+import io
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from passport.loader import detect_system, guess_columns, load_gps, read_csv_any, split_sessions  # noqa: E402
+from passport.metrics import Thresholds, prepare, rolling_load, session_metrics  # noqa: E402
+
+
+def trace(hz=10, minutes=20, seed=1):
+    rng = np.random.default_rng(seed)
+    n = minutes * 60 * hz
+    v = np.abs(rng.normal(2.5, 1.0, n))
+    for s in range(30, minutes * 60 - 10, 90):  # a 4 s sprint at 8 m/s every 90 s
+        v[s * hz:(s + 4) * hz] = 8.0
+    t = pd.Timestamp("2026-11-03 10:00") + pd.to_timedelta(np.arange(n) / hz, unit="s")
+    return t, v
+
+
+def load_text(name, text, unit="m/s"):
+    df = read_csv_any(io.StringIO(text))
+    c = guess_columns(df)
+    return load_gps([(name, io.StringIO(text))], c["time"], c["speed"], c["player"], unit), c
+
+
+def test_same_running_three_layouts_same_numbers():
+    t, v = trace()
+    a = "# OpenField Export : Reference time : 03/11/2026 10:00:00\n# Athlete: \"P1\"\nTimestamp,Velocity,Player Load\n" + \
+        "\n".join(f"{x:%H:%M:%S.%f},{s:.3f},0.1" for x, s in zip(t, v))
+    b = "Player Display Name,Time,Speed (km/h)\n" + "\n".join(f"P1,{x:%Y-%m-%d %H:%M:%S.%f},{s * 3.6:.4f}" for x, s in zip(t, v))
+    c = "athlete,timestamp,speed\n" + "\n".join(f"P1,{int(x.value // 10**6)},{s:.3f}" for x, s in zip(t, v))
+    th = Thresholds()
+    res = []
+    for name, text, unit in [("a.csv", a, "m/s"), ("b.csv", b, "km/h"), ("c.csv", c, "m/s")]:
+        g, _ = load_text(name, text, unit)
+        g["player"] = g["player"].astype(str)
+        res.append(session_metrics(prepare(split_sessions(g), th), th).iloc[0])
+    for r in res[1:]:
+        for k in ("distance_m", "hsr_m", "sprint_m", "sprint_efforts"):
+            assert abs(r[k] - res[0][k]) <= max(2, 0.002 * res[0][k]), (k, r[k], res[0][k])
+    assert res[0]["sprint_efforts"] == len(range(30, 20 * 60 - 10, 90))
+
+
+def test_thresholds_change_the_numbers():
+    t, v = trace()
+    g = pd.DataFrame({"player": "P1", "t": t, "speed": v})
+    g = split_sessions(g)
+    lo = session_metrics(prepare(g, Thresholds(hsr=5.0)), Thresholds(hsr=5.0)).iloc[0]
+    hi = session_metrics(prepare(g, Thresholds(hsr=7.5)), Thresholds(hsr=7.5)).iloc[0]
+    assert lo["hsr_m"] > hi["hsr_m"] > 0
+
+
+def test_relative_thresholds_use_tested_max():
+    t, v = trace()
+    g = split_sessions(pd.DataFrame({"player": "P1", "t": t, "speed": v}))
+    th = Thresholds(mode="relative", hsr_pct=50, sprint_pct=90, max_speed={"P1": 8.0})
+    r = session_metrics(prepare(g, th), th).iloc[0]
+    assert r["hsr_threshold"] == 4.0 and r["sprint_threshold"] == 7.2 and "tested" in r["threshold_basis"]
+
+
+def test_split_sessions_and_short_sessions_dropped():
+    t1, v1 = trace(minutes=30)
+    t2 = t1 + pd.Timedelta(hours=3)            # same day, after a long gap: new session
+    t3 = t1 + pd.Timedelta(days=1)             # next day
+    t4 = (t1 + pd.Timedelta(days=2))[:3000]    # 5 minutes: dropped
+    g = pd.DataFrame({"player": "P1", "t": np.concatenate([t1, t2, t3, t4]), "speed": np.concatenate([v1, v1, v1, v1[:3000]])})
+    s = split_sessions(g)
+    assert s["session"].nunique() == 3
+
+
+def test_gaps_and_glitches():
+    t, v = trace(minutes=15)
+    v[5000:5010] = 15.0
+    keep = np.ones(len(t), bool)
+    keep[2000:2600] = False  # 60 s dropout
+    g = split_sessions(pd.DataFrame({"player": "P1", "t": t[keep], "speed": v[keep]}))
+    r = session_metrics(prepare(g, Thresholds()), Thresholds()).iloc[0]
+    assert r["glitches"] == 10 and r["max_speed"] < 9
+    assert 5 < r["signal_lost_pct"] < 8
+
+
+def test_detect_system_and_rolling():
+    assert detect_system("# OpenField Export\n", ["Timestamp", "Velocity"]) == "Catapult"
+    assert detect_system("x\n", ["Time", "Player Load"]) == "Catapult"
+    assert detect_system("nothing", ["a"]) == "Other / unknown"
+    m = pd.DataFrame({"player": ["P1"] * 3, "date": pd.to_datetime(["2026-10-20", "2026-11-20", "2026-11-27"]),
+                      "distance_m": [1, 10, 100], "hsr_m": 0, "sprint_m": 0, "accels": 0, "decels": 0, "system": "X"})
+    r = rolling_load(m).iloc[0]
+    assert r["distance_m_7d"] == 100 and r["distance_m_28d"] == 110
