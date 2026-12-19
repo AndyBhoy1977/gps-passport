@@ -44,7 +44,7 @@ if pm.empty:
     st.stop()
 colours = ui.source_colours(m.sort_values("date")["source"])
 basis = pm["threshold_basis"].iloc[-1]
-st.caption(f"HSR from {pm['hsr_threshold'].iloc[-1]} m/s and sprint from {pm['sprint_threshold'].iloc[-1]} m/s"
+st.caption(f"HSR from {pm['hsr_threshold'].iloc[-1] * 3.6:.1f} km/h and sprint from {pm['sprint_threshold'].iloc[-1] * 3.6:.1f} km/h"
            + (f" (max speed {basis})" if basis else "") + f" · sources: " + ", ".join(pm["source"].unique())
            + " · systems: " + ", ".join(pm["system"].unique()))
 
@@ -94,15 +94,27 @@ for c_ in ("distance_m", "hsr_m", "sprint_m", "accels", "decels", "minutes", "pe
     agg[c_] = agg[c_].round(0).astype(int)
 st.dataframe(ui.nice(agg), hide_index=True, width="stretch")
 
+band_cols = [c_ for c_ in pm.columns if c_.startswith(("accels ≥", "decels ≥"))]
+if band_cols:
+    st.subheader("Accelerations and decelerations by band")
+    st.caption(f"Average per session. Every band counted the same way for every file: lasting at least {th.min_accel_s:g} s, "
+               f"after {th.smooth_s:g} s of speed smoothing. Set the bands in the sidebar.")
+    bt = pm.groupby(["type", "source"])[band_cols].mean().round(1).reset_index()
+    bt.columns = [("Accels " + c_[8:] + " m/s²") if c_.startswith("accels ≥") else ("Decels " + c_[8:] + " m/s²") if c_.startswith("decels ≥") else c_
+                  for c_ in bt.columns]
+    st.dataframe(ui.nice(bt), hide_index=True, width="stretch")
+
 c1, c2 = st.columns(2)
 with c1:
     st.subheader("Where the running happens, by source")
     zl = [z for z in th.zone_labels()]
     zd = pm.groupby("source")[zl].mean().reset_index().melt(id_vars="source", var_name="zone", value_name="m")
-    f2 = px.bar(zd[zd["zone"] != zl[0]], x="zone", y="m", color="source", barmode="group", color_discrete_map=colours,
-                labels={"zone": "Speed zone (m/s)", "m": "Metres per session (average)", "source": ""})
+    zd = zd[~zd["zone"].str.contains("Standing|Walking")]
+    zd["zone"] = zd["zone"].str.replace(r" (\d[\d.]*–[\d.]+|>[\d.]+) km/h$", r"<br>\1 km/h", regex=True)
+    f2 = px.bar(zd, x="zone", y="m", color="source", barmode="group", color_discrete_map=colours,
+                labels={"zone": "Speed zone", "m": "Metres per session (average)", "source": ""})
     st.plotly_chart(ui.style(f2, 340), width="stretch")
-    st.caption("Average distance per session in each speed zone (zone 1, walking, left out). Lower top-zone running at one "
+    st.caption("Average distance per session in each speed zone (standing and walking left out where the zones have them). Lower top-zone running at one "
                "source can mean less high-speed exposure there, or a device that reads lower at speed: check the system.")
 with c2:
     st.subheader("Peak intensity")

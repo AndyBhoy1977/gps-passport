@@ -91,3 +91,20 @@ def test_detect_system_and_rolling():
                       "distance_m": [1, 10, 100], "hsr_m": 0, "sprint_m": 0, "accels": 0, "decels": 0, "system": "X"})
     r = rolling_load(m).iloc[0]
     assert r["distance_m_7d"] == 100 and r["distance_m_28d"] == 110
+
+
+def test_separate_decel_threshold_and_bands():
+    t, v = trace()
+    g = split_sessions(pd.DataFrame({"player": "P1", "t": t, "speed": v}))
+    th = Thresholds(accel=2.0, decel=4.0, accel_bands=[2.0, 4.0])
+    r = session_metrics(prepare(g, th), th).iloc[0]
+    assert r["accels"] == r["accels ≥2"] and r["decels"] == r["decels ≥4"]
+    assert r["decels ≥2"] >= r["decels ≥4"]
+
+
+def test_presets_load():
+    from passport.metrics import PRESETS
+    for name, p in PRESETS.items():
+        th = Thresholds(zones=[z / 3.6 for z in p["zones"]], zone_names=list(p["names"]), hsr=p["hsr"] / 3.6, sprint=p["sprint"] / 3.6)
+        assert len(th.zone_labels()) == len(p["zones"]), name
+    assert PRESETS["Women's (UEFA / FIFA tournament zones)"]["hsr"] == 19.0

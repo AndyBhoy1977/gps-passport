@@ -10,10 +10,21 @@ Built by Andy Wiseman · Soccer Science Mentor.
 
 - **Reads raw exports from any system.** One file per session, one file per player covering weeks, or one file with several players. Metadata lines above the header, m/s or km/h, 10 Hz or 18 Hz, ISO dates, time of day only, unix or Excel timestamps. The column guesses are shown so you can check them.
 - **Splits long exports into sessions** at each new day and at long gaps.
-- **One set of thresholds** (sidebar): HSR and sprint in m/s, or as a % of each player's max speed (tested, or the highest in the data); acceleration and deceleration size and minimum duration; speed zones; glitch filter; lost-signal gap. Change one and every session is recalculated.
+- **One set of thresholds** (sidebar), starting from a preset you can then adjust:
+  - *Men's / general*: the common absolute zones (standing 0–0.2, walking 0.2–7.2, jogging 7.2–14.4, high-intensity running 14.4–19.8, HSR 19.8–25.2, sprinting >25.2 km/h).
+  - *Women's (UEFA / FIFA tournament zones)*: 0–7, 7–13, 13–19, 19–23, >23 km/h, with HSR from 19 km/h, as in the UEFA Women's EURO 2025 physical report (which uses optical tracking).
+  - *Women's (Bradley & Vescovi, 2015)*: HSR from 15.5 km/h (they recommend 15–16) and sprinting from 20 km/h.
+  - *Custom*: your own.
+
+  HSR and sprint in km/h, or as a % of each player's max speed (tested, or the highest in the data). Separate acceleration and deceleration thresholds, extra accel/decel bands counted for every file (default 2, 3 and 4 m/s²), minimum durations, speed smoothing, glitch filter and lost-signal gap. Change one and every session is recalculated.
 - **Per session:** distance, m/min, distance in each zone, HSR and sprint distance and efforts, accelerations and decelerations, top speed, best 1, 3 and 5-minute running rates, sample rate, signal lost and glitches.
 - **Players page:** last 7 days against the 4-week weekly average, a six-week timeline coloured by source (club, loan club, camp), averages by session type and source, speed profile by source, the intensity–duration curve, and a PDF player profile.
 - **Squad page:** everyone's last 7 or 28 days stacked by source, 7 and 28-day totals, match exposure, and data quality.
+
+## References for the presets
+
+- Bradley PS, Vescovi JD. Velocity thresholds for women's soccer matches: sex specificity dictates high-speed-running and sprinting thresholds. *IJSPP* 2015;10:112–116.
+- UEFA. *UEFA Women's EURO 2025 Physical Analysis* (speed zones as used for the UEFA Women's Champions League and FIFA Women's World Cup).
 
 ## What it can't fix
 

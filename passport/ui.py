@@ -43,36 +43,63 @@ def data_notice() -> None:
 
 def thresholds_sidebar() -> Thresholds:
     """The one set of rules every session is measured against. Stored in session state so every page shares it."""
+    from .metrics import PRESETS
     th: Thresholds = ss.get("th") or Thresholds()
     with st.sidebar:
         st.markdown("### Thresholds")
         st.caption("Every file is recalculated with these, whatever system or club it came from.")
-        mode = st.radio("Speed thresholds", ["Same for everyone (m/s)", "% of each player's max speed"],
+        opts = list(PRESETS) + ["Custom"]
+        pick = st.selectbox("Starting point", opts, index=opts.index(ss.get("preset", opts[0])), key="th_preset",
+                            help="A preset fills in the speed zones and the HSR and sprint thresholds. You can still change any of them.")
+        if pick != ss.get("preset"):
+            ss.preset = pick
+            if pick in PRESETS:  # load the preset into the inputs
+                pr = PRESETS[pick]
+                th.zones, th.zone_names = [x / 3.6 for x in pr["zones"]], list(pr["names"])
+                th.hsr, th.sprint = pr["hsr"] / 3.6, pr["sprint"] / 3.6
+                ss.th_hsr, ss.th_spr = pr["hsr"], pr["sprint"]
+                ss.th_z = ", ".join(f"{x:g}" for x in pr["zones"])
+        if pick in PRESETS:
+            st.caption(PRESETS[pick]["note"])
+        ss.setdefault("th_hsr", round(th.hsr * 3.6, 2))
+        ss.setdefault("th_spr", round(th.sprint * 3.6, 2))
+        ss.setdefault("th_z", ", ".join(f"{x * 3.6:g}" for x in th.zones))
+        mode = st.radio("Speed thresholds", ["Same for everyone (km/h)", "% of each player's max speed"],
                         index=0 if th.mode == "absolute" else 1, key="th_mode")
         th.mode = "absolute" if mode.startswith("Same") else "relative"
         if th.mode == "absolute":
             c = st.columns(2)
-            th.hsr = c[0].number_input("HSR from (m/s)", 3.0, 9.0, th.hsr, 0.1, key="th_hsr")
-            th.sprint = c[1].number_input("Sprint from (m/s)", 4.0, 10.0, th.sprint, 0.1, key="th_spr")
-            st.caption(f"= {th.hsr * 3.6:.1f} km/h and {th.sprint * 3.6:.1f} km/h")
+            th.hsr = c[0].number_input("HSR from (km/h)", 10.0, 32.0, step=0.1, key="th_hsr") / 3.6
+            th.sprint = c[1].number_input("Sprint from (km/h)", 14.0, 36.0, step=0.1, key="th_spr") / 3.6
+            st.caption(f"= {th.hsr:.2f} m/s and {th.sprint:.2f} m/s")
         else:
             c = st.columns(2)
             th.hsr_pct = c[0].number_input("HSR from (% max)", 40.0, 95.0, th.hsr_pct, 1.0, key="th_hsrp")
             th.sprint_pct = c[1].number_input("Sprint from (% max)", 50.0, 100.0, th.sprint_pct, 1.0, key="th_sprp")
             st.caption("Max speed comes from the tested value if you enter one on the Players page, "
                        "otherwise from the player's highest speed in the uploaded data.")
+        th.min_effort_s = st.number_input("HSR / sprint effort must last at least (s)", 0.0, 3.0, th.min_effort_s, 0.1, key="th_eff")
         c = st.columns(2)
-        th.accel = c[0].number_input("Accel/decel (m/s²)", 1.0, 5.0, th.accel, 0.25, key="th_acc")
-        th.min_effort_s = c[1].number_input("Min effort (s)", 0.0, 3.0, th.min_effort_s, 0.1, key="th_eff")
-        with st.expander("Speed zones and filters"):
-            z = st.text_input("Zone lower bounds (m/s, comma-separated)", ", ".join(f"{x:g}" for x in th.zones), key="th_z")
+        th.accel = c[0].number_input("Accel from (m/s²)", 1.0, 6.0, th.accel, 0.25, key="th_acc")
+        th.decel = c[1].number_input("Decel from (m/s²)", 1.0, 6.0, th.decel, 0.25, key="th_dec",
+                                     help="Entered as a positive number: 3 means −3 m/s² or harsher.")
+        with st.expander("Speed zones, accel bands and filters"):
+            z = st.text_input("Zone lower bounds (km/h, comma-separated)", key="th_z")
             try:
                 zz = sorted({float(x) for x in z.split(",") if x.strip()})
-                th.zones = zz if zz and zz[0] == 0 else [0.0] + zz
+                zz = zz if zz and zz[0] == 0 else [0.0] + zz
+                if [round(x / 3.6, 6) for x in zz] != [round(x, 6) for x in th.zones]:
+                    th.zones, th.zone_names = [x / 3.6 for x in zz], []
             except ValueError:
-                st.error("Zones must be numbers, e.g. 0, 2, 4, 5.5, 7")
-            th.min_accel_s = st.number_input("Min accel/decel duration (s)", 0.0, 2.0, th.min_accel_s, 0.1, key="th_macc")
-            th.smooth_s = st.number_input("Speed smoothing for accel (s)", 0.1, 2.0, th.smooth_s, 0.1, key="th_sm",
+                st.error("Zones must be numbers, e.g. 0, 7.2, 14.4, 19.8, 25.2")
+            bands = st.text_input("Also count accels and decels at (m/s², comma-separated)", ", ".join(f"{x:g}" for x in th.accel_bands), key="th_bands",
+                                  help="Each club bands accelerations differently. Every band here is counted for every file.")
+            try:
+                th.accel_bands = sorted({float(x) for x in bands.split(",") if x.strip()})
+            except ValueError:
+                st.error("Bands must be numbers, e.g. 2, 3, 4")
+            th.min_accel_s = st.number_input("Accel/decel must last at least (s)", 0.0, 2.0, th.min_accel_s, 0.1, key="th_macc")
+            th.smooth_s = st.number_input("Speed smoothing before accel (s)", 0.1, 2.0, th.smooth_s, 0.1, key="th_sm",
                                           help="Acceleration counts depend heavily on smoothing. Keep it fixed when comparing players.")
             th.glitch = st.number_input("Glitch filter: ignore speeds above (m/s)", 9.0, 13.0, th.glitch, 0.5, key="th_gl")
             th.max_gap = st.number_input("Lost signal: gaps longer than (s)", 0.2, 5.0, th.max_gap, 0.1, key="th_gap")

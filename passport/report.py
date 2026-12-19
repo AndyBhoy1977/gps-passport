@@ -73,9 +73,10 @@ def player_pdf(player: str, pm: pd.DataFrame, prep: pd.DataFrame, th, ref: pd.Ti
     l28 = pm[pm["date"] > ref - pd.Timedelta(days=28)]
     l7 = pm[pm["date"] > ref - pd.Timedelta(days=7)]
     basis = pm["threshold_basis"].iloc[-1]
-    thr = (f"HSR from {pm['hsr_threshold'].iloc[-1]} m/s, sprint from {pm['sprint_threshold'].iloc[-1]} m/s"
+    thr = (f"HSR from {pm['hsr_threshold'].iloc[-1] * 3.6:.1f} km/h, sprint from {pm['sprint_threshold'].iloc[-1] * 3.6:.1f} km/h"
            + (f" ({th.hsr_pct:g}% and {th.sprint_pct:g}% of max speed {basis})" if basis else "")
-           + f", accelerations and decelerations at {th.accel:g} m/s² for at least {th.min_accel_s:g} s.")
+           + f", accelerations from {th.accel:g} m/s² and decelerations from −{th.decel:g} m/s², lasting at least {th.min_accel_s:g} s"
+           + (f" (speed zones: {', '.join(f'{z * 3.6:g}' for z in th.zones)} km/h)." if th.zones else "."))
     el = [Paragraph("GPS PASSPORT · ONE SET OF THRESHOLDS FOR EVERY SOURCE", S["kick"]), Spacer(1, 2),
           Paragraph(player, S["h1"]), Spacer(1, 3),
           Paragraph(f"Sessions up to {ref:%d %B %Y}. Sources: {', '.join(pm['source'].unique())}. "

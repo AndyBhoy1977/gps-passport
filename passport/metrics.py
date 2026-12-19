@@ -14,6 +14,30 @@ import numpy as np
 import pandas as pd
 
 
+ZONES_KMH = [0.0, 0.2, 7.2, 14.4, 19.8, 25.2]
+ZONE_NAMES = ["Standing", "Walking", "Jogging", "High-intensity running", "High-speed running", "Sprinting"]
+
+# Threshold presets: speed zones (lower bounds, km/h), HSR and sprint thresholds (km/h).
+PRESETS = {
+    "Men's / general (common absolute zones)": {
+        "zones": ZONES_KMH, "names": ZONE_NAMES, "hsr": 19.8, "sprint": 25.2,
+        "note": "Widely used absolute zones: HSR 19.8–25.2 km/h, sprinting above 25.2 km/h.",
+    },
+    "Women's (UEFA / FIFA tournament zones)": {
+        "zones": [0.0, 7.0, 13.0, 19.0, 23.0], "names": ["SZ1", "SZ2", "SZ3", "SZ4", "SZ5"], "hsr": 19.0, "sprint": 23.0,
+        "note": "Speed zones used in the UEFA Women's EURO 2025 physical report, as in the Women's Champions League and "
+                "Women's World Cup analyses: high-speed running = SZ4 + SZ5 (above 19 km/h), SZ5 above 23 km/h. "
+                "Those reports use optical tracking, not GPS.",
+    },
+    "Women's (Bradley & Vescovi, 2015)": {
+        "zones": [0.0, 15.5, 20.0], "names": ["Below HSR", "High-speed running", "Sprinting"], "hsr": 15.5, "sprint": 20.0,
+        "note": "Recommended generic thresholds for senior women's football: HSR from 15–16 km/h (15.5 used here) and "
+                "sprinting from 20 km/h. The paper sets these two thresholds, not a full zone set.",
+    },
+}
+ZONE_PRESETS = {k: (v["zones"], v["names"]) for k, v in PRESETS.items()}
+
+
 @dataclass
 class Thresholds:
     mode: str = "absolute"          # "absolute" (m/s) or "relative" (% of each player's max speed)
@@ -21,13 +45,19 @@ class Thresholds:
     sprint: float = 7.0             # m/s
     hsr_pct: float = 65.0           # % of max speed (relative mode)
     sprint_pct: float = 85.0
-    accel: float = 3.0              # m/s^2 (decel uses the same size, negative)
+    accel: float = 3.0              # m/s^2
+    decel: float = 3.0              # m/s^2, entered as a positive number
+    accel_bands: list[float] = field(default_factory=lambda: [2.0, 3.0, 4.0])  # extra counts at or above each, m/s^2
     min_effort_s: float = 1.0       # an HSR / sprint effort must last this long
     min_accel_s: float = 0.5        # an accel / decel must last this long
     smooth_s: float = 0.5           # speed smoothing before working out acceleration
     glitch: float = 10.5            # m/s: faster than this is a GPS error, not a player
     max_gap: float = 1.0            # s: a longer gap between samples is lost signal (no distance)
-    zones: list[float] = field(default_factory=lambda: [0.0, 2.0, 4.0, 5.5, 7.0])  # lower bounds, m/s
+    # Common absolute speed zones (men's / general reference), lower bounds in km/h:
+    # standing 0-0.2, walking 0.2-7.2, jogging 7.2-14.4, high-intensity running 14.4-19.8,
+    # high-speed running 19.8-25.2, sprinting >25.2. Stored in m/s.
+    zones: list[float] = field(default_factory=lambda: [z / 3.6 for z in ZONES_KMH])
+    zone_names: list[str] = field(default_factory=lambda: list(ZONE_NAMES))
     max_speed: dict[str, float] = field(default_factory=dict)  # player -> max speed for relative mode
 
     def for_player(self, player: str, observed_max: float) -> tuple[float, float, str]:
@@ -39,8 +69,14 @@ class Thresholds:
         return self.hsr, self.sprint, ""
 
     def zone_labels(self) -> list[str]:
-        z = self.zones + [None]
-        return [f"Z{i + 1} {a:g}–{b:g}" if b is not None else f"Z{i + 1} {a:g}+" for i, (a, b) in enumerate(zip(z[:-1], z[1:]))]
+        """Column names for distance in each zone, e.g. 'Z5 High-speed running 19.8–25.2 km/h'."""
+        kmh = [round(z * 3.6, 1) for z in self.zones] + [None]
+        names = self.zone_names if len(self.zone_names) == len(self.zones) else [""] * len(self.zones)
+        out = []
+        for i, (a, b) in enumerate(zip(kmh[:-1], kmh[1:])):
+            rng = f"{a:g}–{b:g} km/h" if b is not None else f">{a:g} km/h"
+            out.append(" ".join(x for x in (f"Z{i + 1}", names[i], rng) if x))
+        return out
 
 
 PEAK_WINDOWS = (60, 180, 300)
@@ -108,13 +144,16 @@ def session_metrics(prep: pd.DataFrame, th: Thresholds, info: pd.DataFrame | Non
             "m_per_min": round(d.sum() / (dur / 60), 1) if dur else np.nan,
             "hsr_m": round(d[v >= hsr].sum()), "sprint_m": round(d[v >= spr].sum()),
             "hsr_efforts": _runs(v >= hsr, dt, th.min_effort_s), "sprint_efforts": _runs(v >= spr, dt, th.min_effort_s),
-            "accels": _runs(acc >= th.accel, dt, th.min_accel_s), "decels": _runs(acc <= -th.accel, dt, th.min_accel_s),
+            "accels": _runs(acc >= th.accel, dt, th.min_accel_s), "decels": _runs(acc <= -th.decel, dt, th.min_accel_s),
             "max_speed": round(float(pd.Series(v).rolling(max(int(round(len(v) / max(elapsed, 1) * 0.5)), 1), min_periods=1).mean().max()), 2),
             "hsr_threshold": round(hsr, 2), "sprint_threshold": round(spr, 2), "threshold_basis": note,
             "hz": round(len(g) / elapsed, 1) if elapsed else np.nan,
             "signal_lost_pct": max(0.0, round(100 * (1 - dur / elapsed), 1)) if elapsed else np.nan,
             "glitches": int(g["glitch"].sum()),
         }
+        for b in th.accel_bands:
+            r[f"accels ≥{b:g}"] = _runs(acc >= b, dt, th.min_accel_s)
+            r[f"decels ≥{b:g}"] = _runs(acc <= -b, dt, th.min_accel_s)
         z = th.zones + [np.inf]
         for lab, a, b in zip(labels, z[:-1], z[1:]):
             r[lab] = round(d[(v >= a) & (v < b)].sum())
