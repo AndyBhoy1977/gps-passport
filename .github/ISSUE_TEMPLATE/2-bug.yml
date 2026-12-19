@@ -14,9 +14,9 @@ body:
       options:
         - Upload page (reading files, columns, sources)
         - Splitting files into sessions
-        - Thresholds and the numbers
-        - Players page
-        - Squad page
+        - Thresholds, presets and the numbers
+        - Player profile
+        - Squad page and player cards
         - PDF player profile
         - Course notebook
         - Installing or starting the app

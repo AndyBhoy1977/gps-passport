@@ -14,7 +14,7 @@ Nine short Jupyter notebooks that take you from three messy GPS exports, from th
 | 07 | Comparing across clubs | 1 + an open exercise |
 | 08 | The full app | open exercises |
 
-15 checked exercises in total. Each check compares your answer with the app's own code, and every lesson starts from the reference answers to the earlier ones, so a mistake never carries forward.
+15 checked exercises in total. Lessons 04 and 05 also cover separate deceleration thresholds, accel/decel bands, and the men's and women's threshold presets the app offers. Each check compares your answer with the app's own code, and every lesson starts from the reference answers to the earlier ones, so a mistake never carries forward.
 
 ## Start
 ```bash

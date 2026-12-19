@@ -346,6 +346,17 @@ for w in (1, 3, 5, 10, 20):
     md("""
 This is why the app lets you set the smoothing once, in the sidebar, and applies it to every file. Two clubs' accel counts can't be compared; two players recalculated with the same smoothing can.
 
+## Decelerations and bands
+
+Clubs don't only differ on smoothing. Many use a different threshold for decelerations than for accelerations, and many report counts in bands (2, 3, 4 m/s²). Your `count_efforts` handles all of it: a deceleration is just `acc` at or below a negative threshold.
+"""),
+    code('''
+for band in (2, 3, 4):
+    print(f"{band} m/s² or more:  {count_efforts(acc, dt, band, 0.5):3d} accelerations · {count_efforts(-acc, dt, band, 0.5):3d} decelerations")
+'''),
+    md("""
+The app has separate accel and decel thresholds in the sidebar, plus a list of extra bands that are counted for every file and shown on the player profile.
+
 Next: **05_individual_thresholds.ipynb**.
 """),
 ]
@@ -389,6 +400,25 @@ check_relative(hsr, sprint, vmax)
 '''),
     md("""
 In the app, change **Speed thresholds** in the sidebar to *% of each player's max speed* and every session is recalculated with each player's own bands. Try it with the sample data and watch the HSR figures move.
+
+## Presets: men's and women's football
+
+Absolute thresholds built on men's football undercount high-speed running and sprinting in women's matches. The app starts from a preset you can then adjust:
+
+- **Men's / general:** the common absolute zones: standing 0–0.2, walking 0.2–7.2, jogging 7.2–14.4, high-intensity running 14.4–19.8, HSR 19.8–25.2, sprinting above 25.2 km/h.
+- **Women's (UEFA / FIFA tournament zones):** 0–7, 7–13, 13–19, 19–23 and above 23 km/h, as in the UEFA Women's EURO 2025 physical report. HSR there is zones 4 and 5 (above 19 km/h). Those reports use optical tracking, not GPS.
+- **Women's (Bradley & Vescovi, 2015):** HSR from 15–16 km/h (the app uses 15.5) and sprinting from 20 km/h for senior players.
+
+Run the cell to see how much the choice changes one session's HSR.
+"""),
+    code('''
+from passport.metrics import PRESETS
+for name, pr in PRESETS.items():
+    hsr_ms = pr["hsr"] / 3.6
+    print(f"{name:45s} HSR from {pr['hsr']:>4} km/h: {p.loc[p['v'] >= hsr_ms, 'dist'].sum():5.0f} m")
+'''),
+    md("""
+The sample players are made up and their speeds are synthetic, so read this as how much a threshold moves the number, not as what a real player would cover.
 
 Next: **06_peaks_and_checks.ipynb**.
 """),
@@ -519,13 +549,15 @@ You've built every part of the engine. Here's where each lives in the app:
 | Distance, HSR, efforts, accels, peaks (03, 04, 06) | `passport/metrics.py`: `prepare`, `session_metrics` |
 | Individual thresholds (05) | `passport/metrics.py`: `Thresholds.for_player` |
 | 7 and 28-day totals (07) | `passport/metrics.py`: `rolling_load` |
-| The pages | `upload.py`, `views/1_Players.py`, `views/2_Squad.py` |
+| Presets, decels and bands (04, 05) | `passport/metrics.py`: `PRESETS`, `Thresholds` |
+| Player cards and profiles | `passport/people.py`, `views/2_Squad.py`, `views/1_Players.py` |
+| The pages | `upload.py`, `views/1_Players.py` (profile), `views/2_Squad.py` (squad) |
 
 ## Run it
 ```bash
 streamlit run app.py
 ```
-Tick **Use sample data** on the Upload page, click **Load and calculate**, then open **Players** and **Squad**.
+Tick **Use sample data** on the Upload page and click **Load and calculate**. Open **Squad** for the group view, then click **Open profile** on any player card for their individual workload.
 """),
     code(SETUP + '''
 from passport.metrics import Thresholds
@@ -537,11 +569,12 @@ m[["session", "distance_m", "hsr_m", "sprint_m", "accels", "max_speed", "peak_1m
 
 No checks here. Try one or more.
 
-1. **Your department's bands.** Change the defaults in `Thresholds` (`passport/metrics.py`) to your own HSR, sprint and accel settings.
+1. **Your league's preset.** Add an entry to `PRESETS` in `passport/metrics.py` with your zones, HSR and sprint thresholds, and a note saying where they come from. It appears in the sidebar's *Starting point* list.
 2. **A new metric.** Add HSR per minute to `session_metrics`: find where each `r = {...}` row is built and add `"hsr_per_min"`. Then show it on the Players page.
 3. **A new export layout.** If a club's file doesn't load, add its column names to `CANDIDATES` in `passport/loader.py`, or a header phrase to `detect_system`. Then share it with everyone through a GitHub issue or pull request.
 4. **Session periods.** Match-day exports often include the warm-up. Add a way to trim a session to a start and end time before it's measured.
-5. **Your own data.** Once you have a data-sharing agreement, run a real club export through the app on your own machine. Never upload real player data to a public demo.
+5. **More on the profile.** Add a player detail (date of birth for age group, or dominant foot) to `passport/people.py` and show it on the squad cards.
+6. **Your own data.** Once you have a data-sharing agreement, run a real club export through the app on your own machine. Never upload real player data to a public demo.
 
 ## Where next
 - Run the tests (`pytest -q`) before and after any change.
