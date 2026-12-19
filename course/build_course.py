@@ -487,6 +487,9 @@ for ax, (player, g) in zip(axes, m.groupby("player")):
     ax.spines[["top", "right"]].set_visible(False)
     ax.legend(fontsize=7, frameon=False, loc="upper left")
 axes[1].set_ylabel("HSR (m)")
+import matplotlib.dates as mdates
+axes[-1].xaxis.set_major_locator(mdates.WeekdayLocator(byweekday=0))
+axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%d %b"))
 plt.tight_layout(); plt.show()
 '''),
     md("""
