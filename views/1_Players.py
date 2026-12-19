@@ -142,7 +142,7 @@ if band_cols:
     st.caption(f"Average per session. Every band counted the same way for every file: lasting at least {th.min_accel_s:g} s, "
                f"after {th.smooth_s:g} s of speed smoothing. Set the bands in the sidebar.")
     bt = pm.groupby(["type", "source"])[band_cols].mean().round(1).reset_index()
-    bt.columns = [("Accels " + c_[8:] + " m/s²") if c_.startswith("accels ≥") else ("Decels " + c_[8:] + " m/s²") if c_.startswith("decels ≥") else c_
+    bt.columns = [("Accels " + c_[7:] + " m/s²") if c_.startswith("accels ≥") else ("Decels " + c_[7:] + " m/s²") if c_.startswith("decels ≥") else c_
                   for c_ in bt.columns]
     st.dataframe(ui.nice(bt), hide_index=True, width="stretch")
 
