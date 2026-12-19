@@ -64,7 +64,8 @@ def _chart(pm: pd.DataFrame, ref: pd.Timestamp, colours: dict, width_mm: float) 
     return Image(buf, width=w, height=w * 2.9 / 11)
 
 
-def player_pdf(player: str, pm: pd.DataFrame, prep: pd.DataFrame, th, ref: pd.Timestamp, colours: dict) -> bytes:
+def player_pdf(player: str, pm: pd.DataFrame, prep: pd.DataFrame, th, ref: pd.Timestamp, colours: dict,
+               photo: bytes | None = None, details: dict | None = None) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=14 * mm, rightMargin=14 * mm, topMargin=12 * mm, bottomMargin=12 * mm,
                             title=f"{player} GPS passport")
@@ -75,10 +76,15 @@ def player_pdf(player: str, pm: pd.DataFrame, prep: pd.DataFrame, th, ref: pd.Ti
     basis = pm["threshold_basis"].iloc[-1]
     thr = (f"HSR from {pm['hsr_threshold'].iloc[-1] * 3.6:.1f} km/h, sprint from {pm['sprint_threshold'].iloc[-1] * 3.6:.1f} km/h"
            + (f" ({th.hsr_pct:g}% and {th.sprint_pct:g}% of max speed {basis})" if basis else "")
-           + f", accelerations from {th.accel:g} m/s² and decelerations from −{th.decel:g} m/s², lasting at least {th.min_accel_s:g} s"
+           + f", accelerations from {th.accel:g} m/s² and decelerations from -{th.decel:g} m/s², lasting at least {th.min_accel_s:g} s"
            + (f" (speed zones: {', '.join(f'{z * 3.6:g}' for z in th.zones)} km/h)." if th.zones else "."))
-    el = [Paragraph("GPS PASSPORT · ONE SET OF THRESHOLDS FOR EVERY SOURCE", S["kick"]), Spacer(1, 2),
-          Paragraph(player, S["h1"]), Spacer(1, 3),
+    details = details or {}
+    sub = " · ".join(x for x in [f"#{details['number']}" if details.get("number") else "", details.get("position") or ""] if x)
+    name_block = [Paragraph(player, S["h1"])] + ([Paragraph(sub, S["body"])] if sub else [])
+    head = Table([[Image(io.BytesIO(photo), width=20 * mm, height=20 * mm) if photo else "", name_block]],
+                 colWidths=[24 * mm, None], style=[("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)])
+    el = [Paragraph("GPS PASSPORT · ONE SET OF THRESHOLDS FOR EVERY SOURCE", S["kick"]), Spacer(1, 4),
+          head, Spacer(1, 3),
           Paragraph(f"Sessions up to {ref:%d %B %Y}. Sources: {', '.join(pm['source'].unique())}. "
                     f"GPS systems: {', '.join(pm['system'].unique())}.", S["body"]),
           Paragraph("Every session was recalculated from the raw export with: " + thr, S["small"]), Spacer(1, 6)]

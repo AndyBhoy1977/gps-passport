@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from passport import ui  # noqa: E402
 from passport.metrics import rolling_load  # noqa: E402
+from passport import people  # noqa: E402
 
 ss = st.session_state
 ui.page_setup("Squad")
@@ -30,6 +31,48 @@ col = {"HSR (m)": "hsr_m", "Distance (m)": "distance_m", "Sprint (m)": "sprint_m
 colours = ui.source_colours(m.sort_values("date")["source"])
 
 w = m[(m["date"] > ref - pd.Timedelta(days=days)) & (m["date"] <= ref)]
+
+# ------------------------------------------------------------------ player cards
+players = sorted(m["player"].unique())
+people.roster(ss, players)
+st.subheader("Players")
+st.caption(f"Click a player for their full profile. Numbers are the last {days} days up to {ref:%d %b}, across every source.")
+per_row = 4
+for i in range(0, len(players), per_row):
+    cols = st.columns(per_row)
+    for col_, p in zip(cols, players[i:i + per_row]):
+        pw = w[w["player"] == p]
+        d = people.details(ss, p)
+        with col_.container(border=True):
+            a, b = st.columns([1, 2])
+            a.image(people.photo(ss, p), width=84)
+            b.markdown(f"**{p}**" + (f"  \n#{d['number']}" if d["number"] else "") + (f" · {d['position']}" if d["position"] else ""))
+            b.caption(", ".join(pw["source"].unique()) if len(pw) else "No sessions in this window")
+            k1, k2 = st.columns(2)
+            k1.metric("Sessions", len(pw))
+            k2.metric(mlab, f"{pw[col].sum():,.0f}")
+            if st.button("Open profile", key=f"open_{p}", width="stretch"):
+                ss.pl = p
+                st.switch_page("views/1_Players.py")
+
+with st.expander("Player details and photos"):
+    st.caption("Positions and numbers show on the cards, profiles and PDFs. Photos are optional: they stay in this browser "
+               "session and aren't saved anywhere. Without one, a plain placeholder is shown.")
+    ed = st.data_editor(ss.roster, hide_index=True, width="stretch", disabled=["player"], key="roster_ed",
+                        column_config={"player": "Player", "position": st.column_config.TextColumn("Position"),
+                                       "number": st.column_config.NumberColumn("Number", min_value=0, max_value=99, step=1)})
+    if not ed.equals(ss.roster):
+        ss.roster = ed
+        st.rerun()
+    c1, c2 = st.columns([1, 2])
+    who = c1.selectbox("Photo for", players, key="photo_for")
+    up = c2.file_uploader("Upload a photo (JPG or PNG)", type=["jpg", "jpeg", "png"], key=f"photo_{who}")
+    if up is not None:
+        ss.setdefault("photos", {})[who] = up.getvalue()
+    if who in (ss.get("photos") or {}) and c1.button("Remove photo", key="rm_photo"):
+        ss.photos.pop(who)
+        st.rerun()
+
 st.subheader(f"{mlab} in the last {days} days, by where it was done")
 g = w.groupby(["player", "source"])[col].sum().reset_index()
 order = g.groupby("player")[col].sum().sort_values().index

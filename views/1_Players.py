@@ -13,11 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from passport import ui  # noqa: E402
 from passport.metrics import peak_curve  # noqa: E402
+from passport import people  # noqa: E402
 
 ss = st.session_state
 ui.page_setup("Players")
 th = ui.thresholds_sidebar()
-st.title("Players")
+st.title("Player profile")
 ui.data_notice()
 if ui.need_data():
     st.stop()
@@ -44,6 +45,19 @@ if pm.empty:
     st.stop()
 colours = ui.source_colours(m.sort_values("date")["source"])
 basis = pm["threshold_basis"].iloc[-1]
+people.roster(ss, players)
+d = people.details(ss, player)
+h1, h2 = st.columns([1, 6], vertical_alignment="center")
+h1.image(people.photo(ss, player), width=130)
+with h2:
+    st.markdown(f"## {player}" + (f"  <span style='color:#A3A3A3;font-weight:400'>#{d['number']}</span>" if d["number"] else ""),
+                unsafe_allow_html=True)
+    bits = [d["position"]] if d["position"] else []
+    bits.append(f"{len(pm)} sessions from {pm['date'].min():%d %b} to {pm['date'].max():%d %b}")
+    st.markdown(" · ".join(bits))
+    chips = " ".join(f"<span style='display:inline-block;padding:2px 10px;margin:2px 4px 2px 0;border-radius:99px;"
+                     f"border:1px solid {colours.get(src_, '#C9A24A')};font-size:0.85rem'>{src_}</span>" for src_ in pm["source"].unique())
+    st.markdown(chips, unsafe_allow_html=True)
 st.caption(f"HSR from {pm['hsr_threshold'].iloc[-1] * 3.6:.1f} km/h and sprint from {pm['sprint_threshold'].iloc[-1] * 3.6:.1f} km/h"
            + (f" (max speed {basis})" if basis else "") + f" · sources: " + ", ".join(pm["source"].unique())
            + " · systems: " + ", ".join(pm["system"].unique()))
@@ -63,6 +77,34 @@ for col, (lab, f) in zip(k, [("Sessions", "count"), ("Distance (m)", "distance_m
     else:
         a, b = last7[f].sum(), last28[f].sum() / weeks
     col.metric(lab, f"{a:,.0f}", f"{(a / b - 1) * 100:+.0f}% vs weekly avg" if b else None, delta_color="off")
+
+# ------------------------------------------------------------------ weekly workload
+st.subheader("Weekly workload")
+wl_opts = {"Distance (m)": "distance_m", "HSR (m)": "hsr_m", "Sprint (m)": "sprint_m", "Accelerations": "accels",
+           "Decelerations": "decels", "Minutes": "minutes"}
+wl = st.radio("Measure", list(wl_opts), horizontal=True, key="wl_metric")
+wcol = wl_opts[wl]
+wk = pm.copy()
+wk["week"] = wk["date"] - pd.to_timedelta(wk["date"].dt.weekday, unit="D")
+ww = wk.groupby(["week", "source"])[wcol].sum().reset_index()
+fw = go.Figure()
+for src_, g_ in ww.groupby("source", sort=False):
+    fw.add_bar(x=g_["week"], y=g_[wcol], name=src_, marker_color=colours.get(src_, ui.GOLD),
+               hovertemplate="Week of %{x|%d %b}<br>%{y:,.0f}<extra>%{fullData.name}</extra>")
+avg = wk.groupby("week")[wcol].sum().mean()
+fw.add_hline(y=avg, line_dash="dot", line_color=ui.GREY, annotation_text="weekly average", annotation_font_color=ui.GREY)
+weeks_ = sorted(wk["week"].unique())
+fw.update_layout(barmode="stack", xaxis_title="Week starting (Monday)", yaxis_title=wl,
+                 xaxis=dict(tickmode="array", tickvals=weeks_, ticktext=[pd.Timestamp(x).strftime("%d %b") for x in weeks_]))
+st.plotly_chart(ui.style(fw, 320), width="stretch")
+wtab = wk.groupby("week").agg(sessions=("session", "count"), minutes=("minutes", "sum"), distance_m=("distance_m", "sum"),
+                              hsr_m=("hsr_m", "sum"), sprint_m=("sprint_m", "sum"), accels=("accels", "sum"),
+                              decels=("decels", "sum"), sources=("source", lambda x: ", ".join(dict.fromkeys(x)))).reset_index()
+wtab["week"] = wtab["week"].dt.strftime("%d %b")
+wtab = wtab.round(0)
+st.dataframe(ui.nice(wtab.rename(columns={"week": "Week starting", "sources": "Sources"})), hide_index=True, width="stretch")
+st.caption("Weekly totals across every source, all recalculated with the same thresholds. A week split between club and "
+           "camp shows both colours.")
 
 # ------------------------------------------------------------------ timeline
 st.subheader("Every session, every source")
@@ -139,6 +181,6 @@ c[0].download_button("Download sessions (CSV)", show.to_csv(index=False).encode(
 if c[1].button("Prepare player profile (PDF)"):
     from passport.report import player_pdf
     with st.spinner("Building the PDF..."):
-        ss.pdf = (player, player_pdf(player, pm, prep, th, ref, colours))
+        ss.pdf = (player, player_pdf(player, pm, prep, th, ref, colours, photo=people.photo(ss, player), details=d))
 if ss.get("pdf") and ss.pdf[0] == player:
     c[1].download_button("Download player profile (PDF)", ss.pdf[1], f"{player}_GPS_passport.pdf", "application/pdf")

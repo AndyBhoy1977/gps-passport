@@ -108,3 +108,17 @@ def test_presets_load():
         th = Thresholds(zones=[z / 3.6 for z in p["zones"]], zone_names=list(p["names"]), hsr=p["hsr"] / 3.6, sprint=p["sprint"] / 3.6)
         assert len(th.zone_labels()) == len(p["zones"]), name
     assert PRESETS["Women's (UEFA / FIFA tournament zones)"]["hsr"] == 19.0
+
+
+def test_player_details_and_placeholder_pictures():
+    import io as _io
+    from PIL import Image
+    from passport import people
+    ss = {}
+    r = people.roster(ss, ["Player A", "Someone"])
+    assert list(r["player"]) == ["Player A", "Someone"] and r.loc[0, "position"] == "Winger"
+    img = Image.open(_io.BytesIO(people.photo(ss, "Someone")))
+    assert img.size == (240, 240)
+    ss["photos"] = {"Someone": b"uploaded"}
+    assert people.photo(ss, "Someone") == b"uploaded"
+    assert people.details(ss, "Player A")["number"] == 7

@@ -57,20 +57,17 @@ def thresholds_sidebar() -> Thresholds:
                 pr = PRESETS[pick]
                 th.zones, th.zone_names = [x / 3.6 for x in pr["zones"]], list(pr["names"])
                 th.hsr, th.sprint = pr["hsr"] / 3.6, pr["sprint"] / 3.6
-                ss.th_hsr, ss.th_spr = pr["hsr"], pr["sprint"]
-                ss.th_z = ", ".join(f"{x:g}" for x in pr["zones"])
+            ss.preset_v = ss.get("preset_v", 0) + 1  # fresh inputs that start from the preset's values
         if pick in PRESETS:
             st.caption(PRESETS[pick]["note"])
-        ss.setdefault("th_hsr", round(th.hsr * 3.6, 2))
-        ss.setdefault("th_spr", round(th.sprint * 3.6, 2))
-        ss.setdefault("th_z", ", ".join(f"{x * 3.6:g}" for x in th.zones))
+        v = ss.get("preset_v", 0)
         mode = st.radio("Speed thresholds", ["Same for everyone (km/h)", "% of each player's max speed"],
                         index=0 if th.mode == "absolute" else 1, key="th_mode")
         th.mode = "absolute" if mode.startswith("Same") else "relative"
         if th.mode == "absolute":
             c = st.columns(2)
-            th.hsr = c[0].number_input("HSR from (km/h)", 10.0, 32.0, step=0.1, key="th_hsr") / 3.6
-            th.sprint = c[1].number_input("Sprint from (km/h)", 14.0, 36.0, step=0.1, key="th_spr") / 3.6
+            th.hsr = c[0].number_input("HSR from (km/h)", 10.0, 32.0, round(th.hsr * 3.6, 2), 0.1, key=f"th_hsr_{v}") / 3.6
+            th.sprint = c[1].number_input("Sprint from (km/h)", 14.0, 36.0, round(th.sprint * 3.6, 2), 0.1, key=f"th_spr_{v}") / 3.6
             st.caption(f"= {th.hsr:.2f} m/s and {th.sprint:.2f} m/s")
         else:
             c = st.columns(2)
@@ -84,7 +81,7 @@ def thresholds_sidebar() -> Thresholds:
         th.decel = c[1].number_input("Decel from (m/s²)", 1.0, 6.0, th.decel, 0.25, key="th_dec",
                                      help="Entered as a positive number: 3 means −3 m/s² or harsher.")
         with st.expander("Speed zones, accel bands and filters"):
-            z = st.text_input("Zone lower bounds (km/h, comma-separated)", key="th_z")
+            z = st.text_input("Zone lower bounds (km/h, comma-separated)", ", ".join(f"{x * 3.6:g}" for x in th.zones), key=f"th_z_{v}")
             try:
                 zz = sorted({float(x) for x in z.split(",") if x.strip()})
                 zz = zz if zz and zz[0] == 0 else [0.0] + zz

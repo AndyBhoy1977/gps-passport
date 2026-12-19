@@ -18,8 +18,9 @@ Built by Andy Wiseman · Soccer Science Mentor.
 
   HSR and sprint in km/h, or as a % of each player's max speed (tested, or the highest in the data). Separate acceleration and deceleration thresholds, extra accel/decel bands counted for every file (default 2, 3 and 4 m/s²), minimum durations, speed smoothing, glitch filter and lost-signal gap. Change one and every session is recalculated.
 - **Per session:** distance, m/min, distance in each zone, HSR and sprint distance and efforts, accelerations and decelerations, top speed, best 1, 3 and 5-minute running rates, sample rate, signal lost and glitches.
-- **Players page:** last 7 days against the 4-week weekly average, a six-week timeline coloured by source (club, loan club, camp), averages by session type and source, speed profile by source, the intensity–duration curve, and a PDF player profile.
-- **Squad page:** everyone's last 7 or 28 days stacked by source, 7 and 28-day totals, match exposure, and data quality.
+- **Players page (the profile):** last 7 days against the 4-week weekly average, a six-week timeline coloured by source (club, loan club, camp), averages by session type and source, speed profile by source, the intensity–duration curve, and a PDF player profile.
+- **Squad page:** a card for each player (picture, number, position, where they've been playing, recent numbers) that opens their profile; everyone's last 7 or 28 days stacked by source; 7 and 28-day totals; match exposure; data quality.
+- **Player profiles:** picture, number and position, the sources and systems their data came from, weekly workload (totals per week stacked by source, with the weekly average), plus everything on the Players page. Pictures are drawn placeholders unless you upload a photo, which stays in the browser session and isn't saved.
 
 ## References for the presets
 
@@ -66,6 +67,7 @@ passport/loader.py      reads any export (shared with the SSM match assistant)
 passport/metrics.py     thresholds and every calculation
 passport/report.py      PDF player profile
 passport/ui.py          sidebar, loading, caching, chart style
+passport/people.py      player details and placeholder pictures
 tools/make_sample.py    synthetic sample data (mock layouts, not real vendor exports)
 course/                 build-it-yourself notebooks, checks and solutions
 tests/                  pytest
