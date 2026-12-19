@@ -60,7 +60,7 @@ def roster(ss, players) -> pd.DataFrame:
         if missing:
             r = pd.concat([r, default_roster(missing)], ignore_index=True)
         r = r[r["player"].isin(players)].reset_index(drop=True)
-    ss.roster = r
+    ss["roster"] = r
     return r
 
 
