@@ -146,3 +146,33 @@ def test_heart_rate_and_testing_data():
     assert len(hz) == 5 and abs(sum(r[hz]) - r["minutes"]) < 1
     r0 = session_metrics(prepare(split_sessions(g), Thresholds()), Thresholds()).iloc[0]
     assert pd.isna(r0["pct_test_speed"]) and pd.isna(r0["min_above_85pct_hrmax"])
+
+
+def test_summary_and_coverage():
+    """Coverage lists each source; the summary only states what the data shows and flags gaps and missing data."""
+    from passport import summary
+    rows = []
+    for i, d in enumerate(pd.date_range("2026-11-02", "2026-11-28")):
+        if d.weekday() == 6 or pd.Timestamp("2026-11-16") <= d <= pd.Timestamp("2026-11-20"):
+            continue                              # Sundays off, plus a gap (Sun 15 to Fri 20 Nov) the summary should flag
+        rows.append({"player": "P1", "date": d, "source": "Loan club", "system": "Catapult", "session": f"s{i}", "minutes": 80,
+                     "type": "Match" if d.weekday() == 5 else "Training", "hsr_m": 300.0, "max_speed": 8.0, "hz": 10,
+                     "hr_avg": float("nan"), "hr_peak": float("nan"), "signal_lost_pct": 0.0})
+    for j, d in enumerate(pd.date_range("2026-11-30", "2026-12-04")):
+        rows.append({"player": "P1", "date": d, "source": "Camp", "system": "STATSports", "session": f"c{j}", "minutes": 90,
+                     "type": "Training", "hsr_m": 600.0, "max_speed": 8.6, "hz": 10, "hr_avg": 150.0, "hr_peak": 185.0,
+                     "signal_lost_pct": 0.0})
+    m = pd.DataFrame(rows)
+    ref = pd.Timestamp("2026-12-04")
+    cv = summary.coverage(m, ref)
+    assert list(cv["source"]) == ["Loan club", "Camp"]
+    assert cv.loc[0, "longest_gap_days"] == 6 and cv.loc[0, "heart_rate"] == "No" and cv.loc[1, "days_since_last"] == 0
+    s = summary.player_summary(m, ref, "P1", {"max_speed_kmh": 30.0, "max_hr": 190})
+    assert "came mostly from Camp" in s["head"] and "Loan club" in s["accent"]
+    assert any("15–20 Nov" in n for n in s["notes"])                  # the gap
+    assert any("No heart rate" in n and "Loan club" in n for n in s["notes"])
+    assert any("2 GPS systems" in n for n in s["notes"])
+    assert any("faster than the tested max" in n for n in s["notes"])  # 8.6 m/s = 31 km/h > 30
+    s2 = summary.player_summary(m, pd.Timestamp("2026-12-12"), "P1", {})
+    assert s2["head"].startswith("No data for P1 in the 7 days") and any("Nothing since" in n for n in s2["notes"])
+    assert "1 player" in summary.squad_summary(m, ref)["head"]

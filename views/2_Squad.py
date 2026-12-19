@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 from passport import ui  # noqa: E402
 from passport.metrics import rolling_load  # noqa: E402
 from passport import people  # noqa: E402
+from passport import summary  # noqa: E402
 
 ss = st.session_state
 ui.page_setup("Squad")
@@ -34,6 +35,22 @@ colours = ui.source_colours(m.sort_values("date")["source"])
 mshort = {"HSR (m)": "HSR", "Distance (m)": "distance", "Sprint (m)": "sprint distance", "Accelerations": "accelerations",
           "Decelerations": "decelerations"}[mlab]
 w = m[(m["date"] > ref - pd.Timedelta(days=days)) & (m["date"] <= ref)]
+
+ui.headline(summary.squad_summary(m, ref, col, mshort if mshort == "HSR" else mshort.capitalize()))
+
+st.subheader("What we have for each player")
+st.caption("Every source for every player: which club, federation or camp sent it, from which system, over which dates, and how recent "
+           "it is. The first thing to check when a loan club's or a club's export comes in.")
+cv = summary.coverage(m, ref)
+st.dataframe(ui.nice(cv[["player", "source", "system", "first", "last", "days_since_last", "days_with_data", "sessions", "matches",
+                         "longest_gap_days", "heart_rate"]]), hide_index=True, width="stretch",
+             column_config={"first": st.column_config.DateColumn("First day", format="DD MMM"),
+                            "last": st.column_config.DateColumn("Last day", format="DD MMM"),
+                            "days_since_last": st.column_config.NumberColumn("Days since last"),
+                            "days_with_data": st.column_config.NumberColumn("Days with data"),
+                            "longest_gap_days": st.column_config.NumberColumn("Longest gap (days)"), "heart_rate": "Heart rate"})
+with st.expander("Coverage timeline"):
+    st.plotly_chart(ui.coverage_chart(m, ref, colours), width="stretch")
 
 # ------------------------------------------------------------------ player cards
 players = sorted(m["player"].unique())

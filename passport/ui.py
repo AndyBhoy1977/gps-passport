@@ -5,6 +5,7 @@ import hashlib
 import io
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -220,3 +221,41 @@ def need_data() -> bool:
         st.info("Load some files on the **Upload** page first (or tick *Use sample data* there).")
         return True
     return False
+
+
+def headline(s: dict) -> None:
+    """Show a summary from passport.summary: the headline with its second half in gold, facts split by slashes, then notes."""
+    import html
+    st.markdown(f"<div style='font-size:1.55rem;font-weight:700;line-height:1.3;margin:0.2rem 0 0.4rem'>{html.escape(s['head'])} "
+                f"<span style='color:{GOLD}'>{html.escape(s['accent'])}</span></div>", unsafe_allow_html=True)
+    if s["facts"]:
+        st.markdown(f"<div style='color:{GREY};font-size:1rem;margin-bottom:0.4rem'>" + " &nbsp;/&nbsp; ".join(html.escape(f) for f in s["facts"]) + "</div>",
+                    unsafe_allow_html=True)
+    for n in s["notes"]:
+        st.markdown(f"<div style='font-size:0.92rem;margin:0.15rem 0'><span style='color:#E07A5F'>●</span>&nbsp; {html.escape(n)}</div>",
+                    unsafe_allow_html=True)
+
+
+def coverage_chart(m, ref, colours, player=None, days=None):
+    """A strip per player and source: one mark for every day that source sent data."""
+    import plotly.graph_objects as go
+    d = m[m["date"] <= ref]
+    if player is not None:
+        d = d[d["player"] == player]
+    if days:
+        d = d[d["date"] > ref - pd.Timedelta(days=days)]
+    day = d.groupby(["player", "source", "date"]).agg(n=("session", "count"), types=("type", lambda x: ", ".join(dict.fromkeys(x))),
+                                                     system=("system", "first"), hr=("hr_avg", lambda x: x.notna().any())).reset_index()
+    rows = list(dict.fromkeys((day.sort_values(["player", "date"])[["player", "source"]].itertuples(index=False, name=None))))
+    lab = {r: (r[1] if player else f"{r[0]} · {r[1]}") for r in rows}
+    fig = go.Figure()
+    for src in dict.fromkeys(day.sort_values("date")["source"]):
+        g = day[day["source"] == src]
+        fig.add_scatter(x=g["date"], y=[lab[(p, s)] for p, s in zip(g["player"], g["source"])], mode="markers", name=src,
+                        marker=dict(symbol="square", size=13, color=colours.get(src, GOLD)),
+                        customdata=np.stack([g["player"], g["types"], g["system"], np.where(g["hr"], "heart rate", "no heart rate")], axis=1),
+                        hovertemplate="%{customdata[0]} · %{x|%a %d %b}<br>%{customdata[1]}<br>" + src + " · %{customdata[2]} · %{customdata[3]}<extra></extra>")
+    fig.add_vline(x=ref, line_dash="dot", line_color=GREY)
+    fig.update_layout(yaxis=dict(autorange="reversed", title=None, categoryorder="array", categoryarray=[lab[r] for r in rows]),
+                      xaxis=dict(tickformat="%d %b"), showlegend=player is None, legend=dict(orientation="h", y=-0.25, x=0))
+    return style(fig, 110 + 38 * len(rows))

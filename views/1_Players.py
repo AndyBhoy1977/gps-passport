@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 from passport import ui  # noqa: E402
 from passport.metrics import peak_curve  # noqa: E402
 from passport import people  # noqa: E402
+from passport import summary  # noqa: E402
 
 ss = st.session_state
 ui.page_setup("Players")
@@ -53,8 +54,25 @@ st.caption(f"HSR from {pm['hsr_threshold'].iloc[-1] * 3.6:.1f} km/h and sprint f
            + (f" (max speed {basis})" if basis else "") + f" · sources: " + ", ".join(pm["source"].unique())
            + " · systems: " + ", ".join(pm["system"].unique()))
 
-# ------------------------------------------------------------------ testing data
 tst = people.testing(ss, player)
+ui.headline(summary.player_summary(m, ref, player, tst, th.near_max_pct))
+
+# ------------------------------------------------------------------ coverage
+with st.expander("What we have for this player", expanded=False):
+    st.caption("Every club, federation or camp that has sent data for this player: what system, which dates, how recent, "
+               "and what's missing. Check this before reading anything else.")
+    cv = summary.coverage(m, ref, player).drop(columns=["player"])
+    st.dataframe(ui.nice(cv), hide_index=True, width="stretch",
+                 column_config={"first": st.column_config.DateColumn("First day", format="DD MMM"),
+                                "last": st.column_config.DateColumn("Last day", format="DD MMM"),
+                                "days_since_last": st.column_config.NumberColumn("Days since last"),
+                                "days_with_data": st.column_config.NumberColumn("Days with data"),
+                                "longest_gap_days": st.column_config.NumberColumn("Longest gap (days)"),
+                                "hz": st.column_config.NumberColumn("Hz", format="%.0f"),
+                                "heart_rate": "Heart rate", "signal_lost_pct": st.column_config.NumberColumn("Signal lost (%)")})
+    st.plotly_chart(ui.coverage_chart(m, ref, colours, player), width="stretch")
+
+# ------------------------------------------------------------------ testing data
 with st.expander("Testing data" + ("" if (tst["max_speed_kmh"] or tst["max_hr"]) else " (none entered yet)"),
                  expanded=not (tst["max_speed_kmh"] or tst["max_hr"])):
     st.caption("From your own testing. Every club's sessions are then reported against these values. In "
