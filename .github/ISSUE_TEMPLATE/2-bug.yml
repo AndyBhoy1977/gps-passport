@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in the app or the course notebooks broke or gave a wrong result.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Please don't attach real player data.** Issues are public. If the bug only shows with your own files, try to reproduce it with the sample data (Upload page → Use sample data) and tell us if it doesn't happen there.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      options:
+        - Upload page (reading files, columns, sources)
+        - Splitting files into sessions
+        - Thresholds and the numbers
+        - Players page
+        - Squad page
+        - PDF player profile
+        - Course notebook
+        - Installing or starting the app
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: Step by step, so someone else can make it happen again.
+      placeholder: |
+        1. Ticked "Use sample data"
+        2. Clicked Load and calculate
+        3. Changed thresholds to % of max speed
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message
+      description: Copy the red error box or the terminal output, if there was one.
+      render: text
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where were you running it?
+      options:
+        - On my own laptop (Windows)
+        - On my own laptop (Mac)
+        - On my own laptop (Linux)
+        - GitHub Codespaces
+        - My organisation's server
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version (laptop only)
+      description: Run `python --version`

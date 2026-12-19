@@ -33,6 +33,14 @@ streamlit run app.py
 ```
 Tick **Use sample data** on the Upload page to try it: three made-up players at three made-up clubs, each club exporting in a different style, then an international camp.
 
+## Course
+
+The `course/` folder has nine Jupyter notebooks that walk you through building the engine yourself, with 15 exercises that check your answers against the app's own code. See [course/README.md](course/README.md).
+
+## Getting help
+
+Open an issue on GitHub (**Issues → New issue**) and pick the form that fits: *My GPS export won't load*, *Bug report*, *Question* or *Feature idea*. Issues are public, so never attach real player data: paste the first lines of a file with names replaced, or reproduce the problem with the sample data.
+
 ## Data protection
 
 This is other clubs' player data. Use it under a data-sharing agreement, and run the app on your own machine or your organisation's approved server. Never upload real player data to a public hosted demo. CSV files are git-ignored so they can't be committed by accident.
@@ -48,6 +56,7 @@ passport/metrics.py     thresholds and every calculation
 passport/report.py      PDF player profile
 passport/ui.py          sidebar, loading, caching, chart style
 tools/make_sample.py    synthetic sample data (mock layouts, not real vendor exports)
+course/                 build-it-yourself notebooks, checks and solutions
 tests/                  pytest
 ```
 
