@@ -100,6 +100,24 @@ def player_pdf(player: str, pm: pd.DataFrame, prep: pd.DataFrame, th, ref: pd.Ti
                                  ["Best 3-min (m/min)", f"{best['peak_3min_m_per_min']:.0f}"], ["Best 5-min (m/min)", f"{best['peak_5min_m_per_min']:.0f}"]],
                                 columns=["Best in the uploaded data", ""]), [50 * mm, 22 * mm], 9)
     el.append(Table([[kpi, peaks]], colWidths=[W * 0.62, W * 0.38], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+    t = (details or {}).get("testing") or {}
+    if t.get("max_speed_kmh") or t.get("max_hr"):
+        rows = []
+        if t.get("max_speed_kmh"):
+            top = l28["max_speed"].max() * 3.6
+            rows += [["Tested max speed", f"{t['max_speed_kmh']:g} km/h"],
+                     ["Top speed, last 28 days", f"{top:.1f} km/h ({100 * top / t['max_speed_kmh']:.0f}% of tested)"],
+                     [f"Efforts at or above {th.near_max_pct:g}% of tested max, 28 days", f"{int(l28['near_max_efforts'].sum())}"]]
+        if t.get("max_hr"):
+            col = f"min_above_{th.hr_pcts[0]:g}pct_hrmax"
+            has = l28["hr_peak"].notna().any()
+            rows += [["Tested max heart rate", f"{t['max_hr']:g} bpm"],
+                     ["Peak heart rate, last 28 days", (f"{l28['hr_peak'].max():.0f} bpm" + (" (heart rate only in: " + ", ".join(l28.dropna(subset=["hr_peak"])["source"].unique()) + ")"
+                       if l28["hr_peak"].isna().any() else "")) if has else "No heart rate in these exports"],
+                     [f"Minutes at or above {th.hr_pcts[0]:g}% HRmax, 28 days", f"{l28[col].sum():.0f}" if has else "–"]]
+        when = f"tested {pd.Timestamp(t['date']):%d %b %Y}" if t.get("date") else "test date not entered"
+        el += [Spacer(1, 6), KeepTogether([Paragraph(f"Against testing data ({when})", S["h2"]),
+                                           _table(pd.DataFrame(rows, columns=["", ""]), [85 * mm, 85 * mm], 9)])]
     el += [Spacer(1, 6), Paragraph("Last six weeks, coloured by source", S["h2"]), _chart(pm, ref, colours, W / mm)]
     agg = pm.groupby(["type", "source"]).agg(n=("session", "count"), minutes=("minutes", "mean"), dist=("distance_m", "mean"),
                                              hsr=("hsr_m", "mean"), spr=("sprint_m", "mean"), acc=("accels", "mean"),

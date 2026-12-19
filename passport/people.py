@@ -14,10 +14,11 @@ from PIL import Image, ImageDraw
 
 # made-up details for the made-up sample players
 SAMPLE = {
-    "Player A": {"position": "Winger", "number": 7},
-    "Player B": {"position": "Central midfielder", "number": 8},
-    "Player C": {"position": "Full-back", "number": 2},
+    "Player A": {"position": "Winger", "number": 7, "test_max_speed_kmh": 32.4, "test_max_hr": 198, "test_date": "2026-10-14"},
+    "Player B": {"position": "Central midfielder", "number": 8, "test_max_speed_kmh": 30.6, "test_max_hr": 190, "test_date": "2026-07-08"},
+    "Player C": {"position": "Full-back", "number": 2, "test_max_speed_kmh": 30.2, "test_max_hr": 201, "test_date": "2026-09-02"},
 }
+TEST_COLS = ["test_max_speed_kmh", "test_max_hr", "test_date"]
 DISC = ["#2B3A55", "#3B2F4A", "#24443C", "#4A3326", "#2F3F4F", "#40372A", "#263B48"]
 
 
@@ -45,9 +46,13 @@ def avatar_png(name: str, size: int = 240) -> bytes:
 
 
 def default_roster(players) -> pd.DataFrame:
-    rows = [{"player": p, "position": SAMPLE.get(p, {}).get("position", ""),
-             "number": SAMPLE.get(p, {}).get("number")} for p in players]
-    return pd.DataFrame(rows)
+    rows = [{"player": p, "position": SAMPLE.get(p, {}).get("position", ""), "number": SAMPLE.get(p, {}).get("number"),
+             **{c: SAMPLE.get(p, {}).get(c) for c in TEST_COLS}} for p in players]
+    df = pd.DataFrame(rows)
+    df["test_max_speed_kmh"] = pd.to_numeric(df["test_max_speed_kmh"], errors="coerce")
+    df["test_max_hr"] = pd.to_numeric(df["test_max_hr"], errors="coerce")
+    df["test_date"] = pd.to_datetime(df["test_date"], errors="coerce").dt.date
+    return df
 
 
 def roster(ss, players) -> pd.DataFrame:
@@ -62,6 +67,25 @@ def roster(ss, players) -> pd.DataFrame:
         r = r[r["player"].isin(players)].reset_index(drop=True)
     ss["roster"] = r
     return r
+
+
+def testing(ss, player: str) -> dict:
+    """The player's testing data: max speed (km/h), max HR (bpm), test date. Missing values are None."""
+    r = ss.get("roster")
+    if r is None or player not in set(r["player"]):
+        return {"max_speed_kmh": None, "max_hr": None, "date": None}
+    row = r[r["player"] == player].iloc[0]
+    val = lambda x: None if x is None or (isinstance(x, float) and pd.isna(x)) or pd.isna(x) else x
+    return {"max_speed_kmh": val(row.get("test_max_speed_kmh")), "max_hr": val(row.get("test_max_hr")), "date": val(row.get("test_date"))}
+
+
+def apply_testing(ss, th) -> None:
+    """Copy every player's testing data into the thresholds, so sessions are measured against it."""
+    r = ss.get("roster")
+    if r is None:
+        return
+    th.max_speed = {p: float(v) / 3.6 for p, v in zip(r["player"], r["test_max_speed_kmh"]) if pd.notna(v) and v}
+    th.max_hr = {p: float(v) for p, v in zip(r["player"], r["test_max_hr"]) if pd.notna(v) and v}
 
 
 def photo(ss, player: str) -> bytes:

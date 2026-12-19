@@ -58,7 +58,11 @@ class Thresholds:
     # high-speed running 19.8-25.2, sprinting >25.2. Stored in m/s.
     zones: list[float] = field(default_factory=lambda: [z / 3.6 for z in ZONES_KMH])
     zone_names: list[str] = field(default_factory=lambda: list(ZONE_NAMES))
-    max_speed: dict[str, float] = field(default_factory=dict)  # player -> max speed for relative mode
+    max_speed: dict[str, float] = field(default_factory=dict)  # player -> tested max speed (m/s)
+    max_hr: dict[str, float] = field(default_factory=dict)     # player -> tested max heart rate (bpm)
+    near_max_pct: float = 90.0      # efforts at or above this % of tested max speed
+    hr_pcts: list[float] = field(default_factory=lambda: [85.0, 90.0])          # minutes above these % of HRmax
+    hr_zones: list[float] = field(default_factory=lambda: [50.0, 60.0, 70.0, 80.0, 90.0])  # zone lower bounds, % HRmax
 
     def for_player(self, player: str, observed_max: float) -> tuple[float, float, str]:
         """(hsr, sprint, note) for this player."""
@@ -157,6 +161,24 @@ def session_metrics(prep: pd.DataFrame, th: Thresholds, info: pd.DataFrame | Non
         z = th.zones + [np.inf]
         for lab, a, b in zip(labels, z[:-1], z[1:]):
             r[lab] = round(d[(v >= a) & (v < b)].sum())
+        # ---- against testing data
+        vt = th.max_speed.get(player)
+        r["test_max_speed"] = round(vt, 2) if vt else np.nan
+        r["pct_test_speed"] = round(100 * r["max_speed"] / vt, 1) if vt else np.nan
+        r["near_max_efforts"] = _runs(v >= vt * th.near_max_pct / 100, dt, th.min_effort_s) if vt else np.nan
+        hr = g["hr"].values if "hr" in g else None
+        has_hr = hr is not None and np.isfinite(hr).mean() > 0.5
+        r["hr_avg"] = round(float(np.nanmean(hr)), 0) if has_hr else np.nan
+        r["hr_peak"] = round(float(pd.Series(hr).rolling(5, min_periods=1).mean().max()), 0) if has_hr else np.nan
+        hm = th.max_hr.get(player)
+        r["test_max_hr"] = hm if hm else np.nan
+        r["pct_test_hr"] = round(100 * r["hr_peak"] / hm, 1) if (has_hr and hm) else np.nan
+        for pc in th.hr_pcts:
+            r[f"min_above_{pc:g}pct_hrmax"] = round(float(dt[hr >= hm * pc / 100].sum() / 60), 1) if (has_hr and hm) else np.nan
+        zb = th.hr_zones + [1000]
+        for i, (a, b) in enumerate(zip(zb[:-1], zb[1:])):
+            key = f"HR Z{i + 1} {a:g}-{b:g}%" if b < 1000 else f"HR Z{i + 1} {a:g}%+"
+            r[key] = round(float(dt[(hr >= hm * a / 100) & (hr < hm * b / 100)].sum() / 60), 1) if (has_hr and hm) else np.nan
         # peak rolling distance on a 1 s grid
         s1 = pd.Series(d).groupby(np.floor(g["sec"].values).astype(int)).sum()
         s1 = s1.reindex(range(int(s1.index.max()) + 1), fill_value=0) if len(s1) else s1

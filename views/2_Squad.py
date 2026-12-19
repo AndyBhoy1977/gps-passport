@@ -55,12 +55,15 @@ for i in range(0, len(players), per_row):
                 ss.pl = p
                 st.switch_page("views/1_Players.py")
 
-with st.expander("Player details and photos"):
+with st.expander("Player details, testing data and photos"):
     st.caption("Positions and numbers show on the cards, profiles and PDFs. Photos are optional: they stay in this browser "
                "session and aren't saved anywhere. Without one, a plain placeholder is shown.")
     ed = st.data_editor(ss.roster, hide_index=True, width="stretch", disabled=["player"], key="roster_ed",
                         column_config={"player": "Player", "position": st.column_config.TextColumn("Position"),
-                                       "number": st.column_config.NumberColumn("Number", min_value=0, max_value=99, step=1)})
+                                       "number": st.column_config.NumberColumn("Number", min_value=0, max_value=99, step=1),
+                                       "test_max_speed_kmh": st.column_config.NumberColumn("Tested max speed (km/h)", min_value=0.0, max_value=40.0, step=0.1),
+                                       "test_max_hr": st.column_config.NumberColumn("Tested max HR (bpm)", min_value=0, max_value=230, step=1),
+                                       "test_date": st.column_config.DateColumn("Date tested", format="DD/MM/YYYY")})
     if not ed.equals(ss.roster):
         ss.roster = ed
         st.rerun()
@@ -100,6 +103,26 @@ if len(mt):
                "high-speed running topped up before a camp's match days.")
 else:
     st.caption("No sessions marked as Match in this window. Set session types on the Upload page.")
+
+st.subheader("Against testing data")
+mt28 = m[(m["date"] <= ref) & (m["date"] > ref - pd.Timedelta(days=28))]
+rows_ = []
+for p_ in players:
+    t_ = people.testing(ss, p_)
+    g_ = mt28[mt28["player"] == p_]
+    best = g_["max_speed"].max() * 3.6 if len(g_) else float("nan")
+    hit = m[(m["player"] == p_) & (m["date"] <= ref) & (m["near_max_efforts"] > 0)]
+    col85 = f"min_above_{th.hr_pcts[0]:g}pct_hrmax"
+    rows_.append({"player": p_, "Tested max speed (km/h)": t_["max_speed_kmh"], "Top speed, 28 d (km/h)": round(best, 1),
+                  "% of tested": round(100 * best / t_["max_speed_kmh"]) if t_["max_speed_kmh"] else None,
+                  f"Efforts ≥{th.near_max_pct:g}%, 28 d": int(g_["near_max_efforts"].sum()) if t_["max_speed_kmh"] else None,
+                  f"Days since ≥{th.near_max_pct:g}%": (ref - hit["date"].max()).days if len(hit) else None,
+                  "Tested HRmax": t_["max_hr"], "Peak HR, 28 d": g_["hr_peak"].max() if g_["hr_peak"].notna().any() else None,
+                  f"Min ≥{th.hr_pcts[0]:g}% HRmax, 28 d": round(g_[col85].sum()) if (t_["max_hr"] and g_["hr_peak"].notna().any()) else None,
+                  "Tested on": t_["date"]})
+st.dataframe(ui.nice(pd.DataFrame(rows_)), hide_index=True, width="stretch")
+st.caption("Enter or change testing data on each player's profile, or in Player details above. Empty cells: no test value, or no "
+           "heart rate in that player's exports.")
 
 st.subheader("Data quality")
 q = m[m["date"] <= ref].groupby(["player", "source", "system"]).agg(

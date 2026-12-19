@@ -122,3 +122,27 @@ def test_player_details_and_placeholder_pictures():
     ss["photos"] = {"Someone": b"uploaded"}
     assert people.photo(ss, "Someone") == b"uploaded"
     assert people.details(ss, "Player A")["number"] == 7
+
+
+
+def test_heart_rate_and_testing_data():
+    """Heart rate loads where the export has it, and sessions are reported against each player's testing data."""
+    t, v = trace()
+    hr = 120 + 60 * (v / 8.0)
+    text = "Player Display Name,Time,Speed (km/h),Heart Rate (bpm)\n" + "\n".join(
+        f"P1,{x:%Y-%m-%d %H:%M:%S.%f},{s * 3.6:.4f},{h:.0f}" for x, s, h in zip(t, v, hr))
+    c = guess_columns(read_csv_any(io.StringIO(text)))
+    assert c["hr"] == "Heart Rate (bpm)"
+    g = load_gps([("b.csv", io.StringIO(text))], c["time"], c["speed"], c["player"], "km/h", c["hr"])
+    g["player"] = g["player"].astype(str)
+    assert g["hr"].between(100, 200).all()
+    th = Thresholds(max_speed={"P1": 8.5}, max_hr={"P1": 190})
+    r = session_metrics(prepare(split_sessions(g), th), th).iloc[0]
+    assert 120 < r["hr_avg"] < 190 and 170 < r["hr_peak"] <= 181
+    assert 90 < r["pct_test_speed"] < 100            # 8 m/s top speed against a tested 8.5
+    assert r["near_max_efforts"] > 0                 # the 8 m/s sprints are >= 90% of 8.5
+    assert r["min_above_85pct_hrmax"] >= r["min_above_90pct_hrmax"] > 0
+    hz = [k for k in r.index if str(k).startswith("HR Z")]
+    assert len(hz) == 5 and abs(sum(r[hz]) - r["minutes"]) < 1
+    r0 = session_metrics(prepare(split_sessions(g), Thresholds()), Thresholds()).iloc[0]
+    assert pd.isna(r0["pct_test_speed"]) and pd.isna(r0["min_above_85pct_hrmax"])

@@ -22,6 +22,7 @@ CANDIDATES = {
     "time": ["timestamp", "time", "datetime", "date time", "utc", "unix time", "time (s)", "elapsed time"],
     "player": ["player name", "player", "athlete", "athlete name", "name", "player_name", "player display name"],
     "speed": ["velocity (m/s)", "velocity", "speed (m/s)", "speed", "speed_ms", "speed (km/h)", "velocity (km/h)"],
+    "hr": ["heart rate (bpm)", "heart rate", "hr (bpm)", "hr", "heartrate", "heart_rate", "bpm"],
 }
 
 
@@ -83,6 +84,8 @@ def guess_columns(df: pd.DataFrame) -> dict[str, str | None]:
             ok = lambda lc, c: any(n in lc for n in names)
             if role == "player":  # "Player Load" (Catapult) and other numeric columns are not names
                 ok = lambda lc, c: any(n in lc for n in names) and "load" not in lc and not pd.api.types.is_numeric_dtype(df[c])
+            if role == "hr":  # only clear heart-rate names, never a bare "hr" inside another word
+                ok = lambda lc, c: "heart" in lc or lc.startswith("hr ") or lc.endswith(" hr") or "bpm" in lc
             out[role] = next((c for lc, c in low.items() if ok(lc, c)), None)
     return out
 
@@ -115,8 +118,9 @@ def load_gps(
     speed_col: str,
     player_col: str | None,
     speed_unit: str = "m/s",
+    hr_col: str | None = None,
 ) -> pd.DataFrame:
-    """files: iterable of (display_name, path-or-filelike)."""
+    """files: iterable of (display_name, path-or-filelike). With hr_col, adds an 'hr' column (bpm; 0 or implausible = missing)."""
     parts = []
     for name, src in files:
         df = read_csv_any(src)
@@ -132,7 +136,11 @@ def load_gps(
                 t = t - pd.Timestamp("2000-01-01") + d
         if speed_unit == "km/h":
             speed = speed / 3.6
-        parts.append(pd.DataFrame({"player": player, "t": t, "speed": speed}))
+        part = pd.DataFrame({"player": player, "t": t, "speed": speed})
+        if hr_col and hr_col in df:
+            hr = pd.to_numeric(df[hr_col], errors="coerce")
+            part["hr"] = hr.where((hr >= 30) & (hr <= 235))  # 0 = no strap, outside 30-235 = artefact
+        parts.append(part)
     out = pd.concat(parts, ignore_index=True).dropna(subset=["t"])
     out = out.sort_values(["player", "t"]).drop_duplicates(["player", "t"]).reset_index(drop=True)
     out["player"] = out["player"].astype("category")

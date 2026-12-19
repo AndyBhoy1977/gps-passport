@@ -21,6 +21,8 @@ Built by Andy Wiseman · Soccer Science Mentor.
 - **Players page (the profile):** last 7 days against the 4-week weekly average, a six-week timeline coloured by source (club, loan club, camp), averages by session type and source, speed profile by source, the intensity–duration curve, and a PDF player profile.
 - **Squad page:** a card for each player (picture, number, position, where they've been playing, recent numbers) that opens their profile; everyone's last 7 or 28 days stacked by source; 7 and 28-day totals; match exposure; data quality.
 - **Player profiles:** picture, number and position, the sources and systems their data came from, weekly workload (totals per week stacked by source, with the weekly average), plus everything on the Players page. Pictures are drawn placeholders unless you upload a photo, which stays in the browser session and isn't saved.
+- **Testing data:** enter each player's tested max speed, max heart rate and test date (on the profile, or for the whole squad on the Squad page). Every club's sessions are then reported against them: top speed as a % of tested max, efforts at or above 90% of it and days since the last one, peak heart rate, minutes above 85% and 90% of HRmax, and time in heart-rate zones. It flags data that goes above the tested value (a retest is due, or the file has a spike). In "% of each player's max speed" mode, the thresholds use the tested max speed.
+- **Heart rate:** read from the export when there's a heart-rate column (picked up automatically, or chosen on the Upload page). Sources without it are listed, not guessed.
 
 ## References for the presets
 

@@ -87,13 +87,16 @@ for k, (sig, ex) in enumerate(layouts.items()):
     with st.expander(f"Layout {k + 1}: {ex['file']}" + (f" and {n_files - 1} more" if n_files > 1 else "") +
                      f" · {ex['system']}", expanded=False):
         cols = ex["columns"]
-        c = st.columns(4)
+        c = st.columns(5)
         tcol = c[0].selectbox("Time", cols, index=cols.index(ex["time"]) if ex["time"] in cols else 0, key=f"t{k}")
         scol = c[1].selectbox("Speed", cols, index=cols.index(ex["speed"]) if ex["speed"] in cols else 0, key=f"s{k}")
         popts = ["(one player per file)"] + cols
         pcol = c[2].selectbox("Player", popts, index=popts.index(ex["player_col"]) if ex["player_col"] in popts else 0, key=f"p{k}")
-        unit = c[3].radio("Speed unit", ["m/s", "km/h"], index=0 if ex["unit"] == "m/s" else 1, horizontal=True, key=f"u{k}")
-        mapping[sig] = {"time": tcol, "speed": scol, "player_col": None if pcol.startswith("(") else pcol, "unit": unit}
+        hopts = ["(no heart rate)"] + cols
+        hcol = c[3].selectbox("Heart rate", hopts, index=hopts.index(ex["hr"]) if ex.get("hr") in hopts else 0, key=f"h{k}")
+        unit = c[4].radio("Speed unit", ["m/s", "km/h"], index=0 if ex["unit"] == "m/s" else 1, horizontal=True, key=f"u{k}")
+        mapping[sig] = {"time": tcol, "speed": scol, "player_col": None if pcol.startswith("(") else pcol, "unit": unit,
+                        "hr": None if hcol.startswith("(") else hcol}
 
 # ------------------------------------------------------------------ 3. tags
 st.header("3 · Where did each file come from?")
@@ -139,8 +142,9 @@ c[0].metric("Players", m["player"].nunique())
 c[1].metric("Sessions", len(m))
 c[2].metric("Sources", m["source"].nunique())
 c[3].metric("GPS systems", m["system"].nunique())
-view = m[["session", "player", "date", "start", "minutes", "source", "system", "hz", "signal_lost_pct", "glitches"]].merge(
+view = m[["session", "player", "date", "start", "minutes", "source", "system", "hz", "signal_lost_pct", "glitches", "hr_avg"]].merge(
     info[["session", "type"]], on="session")
+view["hr_avg"] = view["hr_avg"].notna()
 view["date"] = view["date"].dt.date
 edited = st.data_editor(
     view, hide_index=True, width="stretch", height=380, key="sess",
@@ -148,7 +152,8 @@ edited = st.data_editor(
     column_config={"session": None, "type": st.column_config.SelectboxColumn("Session type", options=ui.SESSION_TYPES),
                    "hz": st.column_config.NumberColumn("Hz", format="%.0f"),
                    "signal_lost_pct": st.column_config.NumberColumn("Signal lost %", format="%.1f"),
-                   "glitches": st.column_config.NumberColumn("Glitch samples")})
+                   "glitches": st.column_config.NumberColumn("Glitch samples"),
+                   "hr_avg": st.column_config.CheckboxColumn("Heart rate")})
 if not edited["type"].equals(view["type"]):
     ss.info = info.drop(columns="type").merge(edited[["session", "type"]], on="session")
     st.rerun()

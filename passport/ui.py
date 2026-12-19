@@ -118,15 +118,15 @@ def inspect_file(name: str, data: bytes) -> dict:
     if not cols["player"]:
         player = meta_player(text) or Path(name).stem
     unit = "km/h" if cols["speed"] and "km" in cols["speed"].lower() else "m/s"
-    return {"file": name, "columns": list(head.columns), "time": cols["time"], "speed": cols["speed"],
+    return {"file": name, "columns": list(head.columns), "time": cols["time"], "speed": cols["speed"], "hr": cols.get("hr"),
             "player_col": cols["player"], "player": player, "unit": unit,
             "system": detect_system(text, list(head.columns)), "sig": "|".join(head.columns)}
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
 def load_one(name: str, data: bytes, time_col: str, speed_col: str, player_col: str | None, unit: str,
-             player_name: str | None) -> pd.DataFrame:
-    g = load_gps([(name, io.BytesIO(data))], time_col, speed_col, player_col, unit)
+             player_name: str | None, hr_col: str | None = None) -> pd.DataFrame:
+    g = load_gps([(name, io.BytesIO(data))], time_col, speed_col, player_col, unit, hr_col)
     if player_name:
         g["player"] = player_name
     g["player"] = g["player"].astype(str)
@@ -140,14 +140,15 @@ def build(files: list[tuple[str, bytes]], table: pd.DataFrame, mapping: dict, ga
         row = table[table["file"] == name].iloc[0]
         mp = mapping[row["sig"]]
         g = load_one(name, data, mp["time"], mp["speed"], mp["player_col"], mp["unit"],
-                     None if mp["player_col"] else (row["player"] or Path(name).stem))
+                     None if mp["player_col"] else (row["player"] or Path(name).stem), mp.get("hr"))
         g["source"], g["system"], g["file"] = row["source"], row["system"], name
         parts.append(g)
     allg = pd.concat(parts, ignore_index=True)
     allg = split_sessions(allg, gap_min=gap_min)
     info = allg.groupby("session").agg(source=("source", "first"), system=("system", "first"), file=("file", "first")).reset_index()
     info["hz"] = allg.groupby("session")["t"].apply(sample_rate).values
-    ss.raw = allg[["player", "t", "speed", "session"]]
+    info["has_hr"] = (allg.groupby("session")["hr"].apply(lambda h: h.notna().mean() > 0.5).values if "hr" in allg else False)
+    ss.raw = allg[["player", "t", "speed", "session"] + (["hr"] if "hr" in allg else [])]
     ss.info = info
     ss.pop("prep", None)
     ss.pop("prep_key", None)
@@ -158,6 +159,9 @@ def metrics() -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
     if "raw" not in ss:
         return None, None
     th: Thresholds = ss.th
+    from .people import apply_testing, roster
+    roster(ss, sorted(map(str, ss.raw["player"].unique())))
+    apply_testing(ss, th)
     pkey = (th.glitch, th.max_gap, th.smooth_s, len(ss.raw))
     if ss.get("prep_key") != pkey:
         with st.spinner("Recalculating every session with your thresholds..."):
@@ -165,7 +169,7 @@ def metrics() -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
             ss.prep_key = pkey
     mkey = (repr(th), len(ss.raw), tuple(ss.info["source"]), tuple(ss.info.get("type", [])))
     if ss.get("m_key") != mkey:
-        info = ss.info.drop(columns=["hz"])
+        info = ss.info.drop(columns=["hz", "has_hr"], errors="ignore")
         ss.m = session_metrics(ss.prep, th, info)
         ss.m_key = mkey
     return ss.prep, ss.m

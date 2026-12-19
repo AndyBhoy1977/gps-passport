@@ -30,15 +30,6 @@ player = c[0].selectbox("Player", players, key="pl")
 pm = m[m["player"] == player].sort_values(["date", "start"])
 ref = c[1].date_input("Up to and including", pm["date"].max().date(), key="ref")
 ref = pd.Timestamp(ref)
-if th.mode == "relative":
-    v = c[2].number_input("Tested max speed (m/s, optional)", 0.0, 11.0, float(th.max_speed.get(player, 0.0)), 0.05,
-                          key=f"vmax_{player}", help="Leave at 0 to use the highest speed in the uploaded data.")
-    if v and th.max_speed.get(player) != v:
-        th.max_speed[player] = v
-        st.rerun()
-    if not v and player in th.max_speed:
-        th.max_speed.pop(player)
-        st.rerun()
 pm = pm[pm["date"] <= ref]
 if pm.empty:
     st.warning("No sessions for this player up to that date.")
@@ -62,6 +53,26 @@ st.caption(f"HSR from {pm['hsr_threshold'].iloc[-1] * 3.6:.1f} km/h and sprint f
            + (f" (max speed {basis})" if basis else "") + f" · sources: " + ", ".join(pm["source"].unique())
            + " · systems: " + ", ".join(pm["system"].unique()))
 
+# ------------------------------------------------------------------ testing data
+tst = people.testing(ss, player)
+with st.expander("Testing data" + ("" if (tst["max_speed_kmh"] or tst["max_hr"]) else " (none entered yet)"),
+                 expanded=not (tst["max_speed_kmh"] or tst["max_hr"])):
+    st.caption("From your own testing. Every club's sessions are then reported against these values. In "
+               "'% of each player's max speed' mode, the speed thresholds use the tested max speed too.")
+    with st.form(f"test_{player}", border=False):
+        t1, t2, t3 = st.columns(3)
+        vs = t1.number_input("Max speed (km/h)", 0.0, 40.0, float(tst["max_speed_kmh"] or 0.0), 0.1, help="0 = not tested")
+        hm = t2.number_input("Max heart rate (bpm)", 0, 230, int(tst["max_hr"] or 0), 1, help="0 = not tested")
+        td = t3.date_input("Date tested", tst["date"], format="DD/MM/YYYY")
+        if st.form_submit_button("Save testing data"):
+            r_ = ss.roster.copy()
+            i_ = r_.index[r_["player"] == player][0]
+            r_.loc[i_, "test_max_speed_kmh"] = vs or None
+            r_.loc[i_, "test_max_hr"] = hm or None
+            r_.at[i_, "test_date"] = td
+            ss.roster = r_
+            st.rerun()
+
 # ------------------------------------------------------------------ headline
 last7 = pm[pm["date"] > ref - pd.Timedelta(days=7)]
 last28 = pm[pm["date"] > ref - pd.Timedelta(days=28)]
@@ -78,10 +89,76 @@ for col, (lab, f) in zip(k, [("Sessions", "count"), ("Distance (m)", "distance_m
         a, b = last7[f].sum(), last28[f].sum() / weeks
     col.metric(lab, f"{a:,.0f}", f"{(a / b - 1) * 100:+.0f}% vs weekly avg" if b else None, delta_color="off")
 
+# ------------------------------------------------------------------ against testing data
+if tst["max_speed_kmh"] or tst["max_hr"]:
+    st.subheader("Against testing data")
+    w28 = pm[pm["date"] > ref - pd.Timedelta(days=28)]
+    w7 = pm[pm["date"] > ref - pd.Timedelta(days=7)]
+    note = f"Tested {pd.Timestamp(tst['date']):%d %b %Y}" if tst["date"] else "Test date not entered"
+    if tst["date"]:
+        age = (ref - pd.Timestamp(tst["date"])).days
+        note += f" ({age} days before {ref:%d %b})"
+    st.caption(note + ". Last 28 days, every source.")
+    cc = st.columns(4)
+    if tst["max_speed_kmh"]:
+        best = w28["max_speed"].max() * 3.6
+        cc[0].metric("Top speed in the data", f"{best:.1f} km/h", f"{100 * best / tst['max_speed_kmh']:.0f}% of tested {tst['max_speed_kmh']:g}", delta_color="off", delta_arrow="off")
+        ne = int(w28["near_max_efforts"].sum())
+        cc[1].metric(f"Efforts ≥{th.near_max_pct:g}% of tested max", ne)
+        hit = pm[pm["near_max_efforts"] > 0]
+        cc[2].metric(f"Days since an effort ≥{th.near_max_pct:g}%", (ref - hit["date"].max()).days if len(hit) else "None in data")
+    if tst["max_hr"]:
+        w28h = w28.dropna(subset=["hr_peak"])
+        if len(w28h):
+            col85 = f"min_above_{th.hr_pcts[0]:g}pct_hrmax"
+            cc[3].metric(f"Minutes ≥{th.hr_pcts[0]:g}% HRmax", f"{w7[col85].sum():.0f} · {w28[col85].sum():.0f}",
+                         "last 7 days · 28 days", delta_color="off", delta_arrow="off")
+        else:
+            cc[3].metric("Heart rate", "Not in these exports")
+    # flags
+    if tst["max_speed_kmh"] and (pm["pct_test_speed"] > 100.5).any():
+        over = pm[pm["pct_test_speed"] > 100.5].sort_values("pct_test_speed").iloc[-1]
+        st.warning(f"Top speed of {over['max_speed'] * 3.6:.1f} km/h on {over['date']:%d %b} ({over['source']}, {over['system']}) is above the "
+                   f"tested {tst['max_speed_kmh']:g} km/h. Either the test is due again, or that session has a data spike: check the footage or the file.")
+    if tst["max_hr"] and (pm["hr_peak"] > tst["max_hr"] + 1).any():
+        over = pm[pm["hr_peak"] > tst["max_hr"] + 1].sort_values("hr_peak").iloc[-1]
+        st.warning(f"Heart rate reached {over['hr_peak']:.0f} bpm on {over['date']:%d %b} ({over['source']}), above the tested max of "
+                   f"{tst['max_hr']:g} bpm. The test may underestimate it, or the strap gave a spike.")
+    no_hr = pm[pm["hr_avg"].isna()]["source"].unique()
+    if tst["max_hr"] and len(no_hr):
+        st.caption("No heart rate in the exports from: " + ", ".join(no_hr) + ".")
+    g1, g2 = st.columns(2)
+    if tst["max_speed_kmh"]:
+        with g1:
+            fs = go.Figure()
+            for src_, g_ in w28.groupby("source", sort=False):
+                fs.add_bar(x=g_["date"], y=g_["pct_test_speed"], name=src_, marker_color=colours.get(src_, ui.GOLD),
+                           customdata=g_[["start", "type"]],
+                           hovertemplate="%{x|%a %d %b} %{customdata[0]} · %{customdata[1]}<br>%{y:.0f}% of tested max<extra>%{fullData.name}</extra>")
+            fs.add_hline(y=th.near_max_pct, line_dash="dot", line_color=ui.GREY, annotation_text=f"{th.near_max_pct:g}%", annotation_font_color=ui.GREY)
+            fs.add_hline(y=100, line_color=ui.GREY, annotation_text="tested max", annotation_font_color=ui.GREY)
+            fs.update_layout(title="Top speed each session, % of tested max", yaxis_title="% of tested max speed", yaxis_range=[0, 110], barmode="group")
+            st.plotly_chart(ui.style(fs, 330), width="stretch")
+    if tst["max_hr"]:
+        zc = [c_ for c_ in pm.columns if c_.startswith("HR Z")]
+        wz = w28.dropna(subset=["hr_peak"])
+        with g2:
+            if len(wz):
+                fz = go.Figure()
+                shades = ["#3A3A3A", "#5C5C5C", "#8A7A50", "#C9A24A", "#E07A5F"]
+                for i_, zc_ in enumerate(zc):
+                    fz.add_bar(x=wz["date"].dt.strftime("%d %b") + " " + wz["start"], y=wz[zc_], name=zc_.replace("HR ", ""), marker_color=shades[i_ % len(shades)])
+                fz.update_layout(title="Minutes in heart-rate zones (% of tested max)", barmode="stack", yaxis_title="Minutes", xaxis_title=None)
+                st.plotly_chart(ui.style(fz, 330), width="stretch")
+            else:
+                st.info("No heart rate in this player's exports for the last 28 days.")
+
 # ------------------------------------------------------------------ weekly workload
 st.subheader("Weekly workload")
 wl_opts = {"Distance (m)": "distance_m", "HSR (m)": "hsr_m", "Sprint (m)": "sprint_m", "Accelerations": "accels",
            "Decelerations": "decels", "Minutes": "minutes"}
+if tst["max_hr"] and pm["hr_peak"].notna().any():
+    wl_opts[f"Minutes ≥{th.hr_pcts[0]:g}% HRmax"] = f"min_above_{th.hr_pcts[0]:g}pct_hrmax"
 wl = st.radio("Measure", list(wl_opts), horizontal=True, key="wl_metric")
 wcol = wl_opts[wl]
 wk = pm.copy()
@@ -181,6 +258,6 @@ c[0].download_button("Download sessions (CSV)", show.to_csv(index=False).encode(
 if c[1].button("Prepare player profile (PDF)"):
     from passport.report import player_pdf
     with st.spinner("Building the PDF..."):
-        ss.pdf = (player, player_pdf(player, pm, prep, th, ref, colours, photo=people.photo(ss, player), details=d))
+        ss.pdf = (player, player_pdf(player, pm, prep, th, ref, colours, photo=people.photo(ss, player), details={**d, "testing": tst}))
 if ss.get("pdf") and ss.pdf[0] == player:
     c[1].download_button("Download player profile (PDF)", ss.pdf[1], f"{player}_GPS_passport.pdf", "application/pdf")
