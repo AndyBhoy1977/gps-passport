@@ -147,9 +147,13 @@ if tst["max_speed_kmh"] or tst["max_hr"]:
                 fz = go.Figure()
                 shades = ["#3A3A3A", "#5C5C5C", "#8A7A50", "#C9A24A", "#E07A5F"]
                 for i_, zc_ in enumerate(zc):
-                    fz.add_bar(x=wz["date"].dt.strftime("%d %b") + " " + wz["start"], y=wz[zc_], name=zc_.replace("HR ", ""), marker_color=shades[i_ % len(shades)])
+                    fz.add_bar(x=wz["date"], y=wz[zc_], name=zc_.replace("HR ", ""), marker_color=shades[i_ % len(shades)],
+                               customdata=wz[["start", "source"]],
+                               hovertemplate="%{x|%a %d %b} %{customdata[0]} · %{customdata[1]}<br>%{y:.0f} min<extra>%{fullData.name}</extra>")
                 fz.update_layout(title="Minutes in heart-rate zones (% of tested max)", barmode="stack", yaxis_title="Minutes", xaxis_title=None)
-                st.plotly_chart(ui.style(fz, 330), width="stretch")
+                ui.style(fz, 330)
+                fz.update_layout(legend=dict(orientation="h", y=-0.18, x=0, traceorder="normal", bgcolor="rgba(0,0,0,0)"), margin=dict(b=70))
+                st.plotly_chart(fz, width="stretch")
             else:
                 st.info("No heart rate in this player's exports for the last 28 days.")
 
