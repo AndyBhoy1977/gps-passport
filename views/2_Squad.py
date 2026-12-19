@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -30,6 +31,8 @@ mlab = c[2].selectbox("Measure", ["HSR (m)", "Distance (m)", "Sprint (m)", "Acce
 col = {"HSR (m)": "hsr_m", "Distance (m)": "distance_m", "Sprint (m)": "sprint_m", "Accelerations": "accels", "Decelerations": "decels"}[mlab]
 colours = ui.source_colours(m.sort_values("date")["source"])
 
+mshort = {"HSR (m)": "HSR", "Distance (m)": "distance", "Sprint (m)": "sprint distance", "Accelerations": "accelerations",
+          "Decelerations": "decelerations"}[mlab]
 w = m[(m["date"] > ref - pd.Timedelta(days=days)) & (m["date"] <= ref)]
 
 # ------------------------------------------------------------------ player cards
@@ -76,6 +79,65 @@ with st.expander("Player details, testing data and photos"):
         ss.photos.pop(who)
         st.rerun()
 
+
+# ------------------------------------------------------------------ daily calendar
+st.subheader(f"Who did what, and where: last 28 days of {mshort}")
+st.caption("One row per player, one square per day. Colour is the day's total, an outline shows which club or camp the data came "
+           "from, and M marks a match. Empty squares are days with no data, which may be rest or may be a club that didn't send that day.")
+days28 = pd.date_range(ref - pd.Timedelta(days=27), ref, freq="D")
+w28 = m[(m["date"] > ref - pd.Timedelta(days=28)) & (m["date"] <= ref)]
+day = w28.groupby(["player", "date"]).agg(val=(col, "sum"), src=("source", lambda x: " + ".join(dict.fromkeys(x))),
+                                          match=("type", lambda x: (x == "Match").any()),
+                                          types=("type", lambda x: ", ".join(dict.fromkeys(x)))).reset_index()
+prow = list(reversed(players))
+z = np.full((len(prow), len(days28)), np.nan)
+hover = np.full(z.shape, "", dtype=object)
+txt = np.full(z.shape, "", dtype=object)
+for r_ in day.itertuples():
+    i_, j_ = prow.index(r_.player), days28.get_loc(r_.date)
+    z[i_, j_] = r_.val
+    hover[i_, j_] = f"{r_.player}<br>{r_.date:%a %d %b}<br>{r_.types}<br>{r_.src}<br>{mlab}: {r_.val:,.0f}"
+    txt[i_, j_] = "M" if r_.match else ""
+fh = go.Figure(go.Heatmap(z=z, x=days28, y=prow, text=txt, texttemplate="%{text}", textfont=dict(color="#0A0A0A", size=13),
+                          customdata=hover, hovertemplate="%{customdata}<extra></extra>", xgap=3, ygap=3,
+                          colorscale=[[0, "#2A2418"], [0.5, "#8A7A50"], [1, ui.GOLD]], colorbar=dict(title=mlab, thickness=12)))
+# outline each day in its source's colour
+for r_ in day.itertuples():
+    src0 = r_.src.split(" + ")[0]
+    fh.add_shape(type="rect", x0=r_.date - pd.Timedelta(hours=10), x1=r_.date + pd.Timedelta(hours=10),
+                 y0=prow.index(r_.player) - 0.38, y1=prow.index(r_.player) + 0.38,
+                 line=dict(color=colours.get(src0, ui.GREY), width=2.5))
+for src_, c_ in colours.items():
+    if src_ in set(day["src"].str.split(" \\+ ").explode()):
+        fh.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=src_,
+                                marker=dict(symbol="square-open", size=14, color=c_, line=dict(width=2.5))))
+fh.update_layout(xaxis=dict(tickformat="%d %b", dtick=7 * 86400000, tick0=days28[0]), yaxis_title=None,
+                 legend=dict(orientation="h", y=-0.25, x=0))
+st.plotly_chart(ui.style(fh, 150 + 52 * len(prow)), width="stretch")
+
+# ------------------------------------------------------------------ this week vs normal
+st.subheader("Last 7 days against each player's normal")
+st.caption(f"The bar is {mshort} in the 7 days up to {ref:%d %b}. The line is that player's weekly average "
+           "over the previous 4 weeks, from every source. It shows who is well above or below their own recent week, "
+           "which is a prompt to look, not a verdict.")
+w7 = m[(m["date"] > ref - pd.Timedelta(days=7)) & (m["date"] <= ref)].groupby("player")[col].sum()
+prev = m[(m["date"] > ref - pd.Timedelta(days=35)) & (m["date"] <= ref - pd.Timedelta(days=7))]
+nweeks = prev.groupby("player")["date"].agg(lambda d: max(1, min(4, int(np.ceil(((ref - pd.Timedelta(days=7)) - d.min()).days / 7)))))
+avg = (prev.groupby("player")[col].sum() / nweeks).reindex(players)
+w7 = w7.reindex(players).fillna(0)
+ratio = (w7 / avg).replace([np.inf], np.nan)
+fw = go.Figure()
+fw.add_bar(x=players, y=w7, name="Last 7 days", marker_color=[ui.GOLD if not (r > 1.3 or r < 0.7) else "#E07A5F" for r in ratio.fillna(1)],
+           text=[f"{r:.0%}" if pd.notna(r) else "" for r in ratio], textposition="outside", textfont=dict(color=ui.WHITE),
+           hovertemplate="%{x}<br>Last 7 days: %{y:,.0f}<extra></extra>")
+fw.add_scatter(x=players, y=avg, mode="markers", name="Weekly average, previous 4 weeks",
+               marker=dict(symbol="line-ew", size=60, line=dict(width=4, color=ui.WHITE)),
+               hovertemplate="%{x}<br>Weekly average: %{y:,.0f}<extra></extra>")
+fw.update_layout(yaxis_title=mlab, xaxis_title=None, legend=dict(orientation="h", y=1.12, x=0))
+st.plotly_chart(ui.style(fw, 380), width="stretch")
+st.caption("Percentages are last 7 days as a share of the weekly average. Bars turn orange outside 70–130%. When the 4 weeks before "
+           "came from another club, this is the quickest way to see how the camp or the new club compares.")
+
 st.subheader(f"{mlab} in the last {days} days, by where it was done")
 g = w.groupby(["player", "source"])[col].sum().reset_index()
 order = g.groupby("player")[col].sum().sort_values().index
@@ -99,6 +161,18 @@ if len(mt):
     t = mt.groupby("player").agg(matches=("session", "count"), minutes=("minutes", "sum"), hsr_m=("hsr_m", "sum"),
                                  sprint_m=("sprint_m", "sum"), best_1min=("peak_1min_m_per_min", "max")).reset_index()
     st.dataframe(ui.nice(t), hide_index=True, width="stretch")
+    fm = go.Figure()
+    mt2 = mt.assign(hsr_pm=mt["hsr_m"] / mt["minutes"])
+    pal = ["#C9A24A", "#6AA584", "#E07A5F", "#7DA3C9", "#B08BC9", "#D9D9D9"]
+    for k_, (p_, g_) in enumerate(mt2.groupby("player")):
+        fm.add_scatter(x=g_["m_per_min"], y=g_["hsr_pm"], mode="markers", name=p_,
+                       marker=dict(size=13, color=pal[k_ % len(pal)], line=dict(width=1, color="#0A0A0A"), opacity=0.9),
+                       customdata=g_[["date", "source", "minutes"]],
+                       hovertemplate=p_ + "<br>%{customdata[0]|%d %b} · %{customdata[1]}<br>%{customdata[2]:.0f} min<br>"
+                                     "%{x:.0f} m/min · %{y:.1f} m HSR per min<extra></extra>")
+    fm.update_layout(title="Match intensity: each dot is one match, from whichever club or camp", xaxis_title="Metres per minute",
+                     yaxis_title="HSR metres per minute")
+    st.plotly_chart(ui.style(fm, 380), width="stretch")
     st.caption("Minutes are recorded time, half-time included. A player with few match minutes over four weeks may need "
                "high-speed running topped up before a camp's match days.")
 else:
@@ -121,6 +195,38 @@ for p_ in players:
                   f"Min ≥{th.hr_pcts[0]:g}% HRmax, 28 d": round(g_[col85].sum()) if (t_["max_hr"] and g_["hr_peak"].notna().any()) else None,
                   "Tested on": t_["date"]})
 st.dataframe(ui.nice(pd.DataFrame(rows_)), hide_index=True, width="stretch")
+# days since key exposures
+ds = []
+for p_ in players:
+    mp_ = m[(m["player"] == p_) & (m["date"] <= ref)]
+    last = lambda q: (ref - mp_.loc[q, "date"].max()).days if q.any() else None
+    ds.append({"player": p_, "Last match": last(mp_["type"] == "Match"),
+               f"Last effort ≥{th.near_max_pct:g}% of tested max": last(mp_["near_max_efforts"] > 0),
+               "Last session with sprinting": last(mp_["sprint_m"] > 0),
+               "Last session": last(mp_["date"].notna())})
+ds = pd.DataFrame(ds)
+st.markdown(f"**High-speed exposure, last 28 days up to {ref:%d %b}**")
+ft = go.Figure()
+m28 = m[(m["date"] > ref - pd.Timedelta(days=28)) & (m["date"] <= ref)]
+for p_ in players:
+    g_ = m28[m28["player"] == p_]
+    ft.add_scatter(x=g_["date"], y=[p_] * len(g_), mode="markers", marker=dict(symbol="line-ns", size=16, line=dict(width=2, color="#3A3A3A")),
+                   hoverinfo="skip", showlegend=False)
+mm_ = m28[m28["type"] == "Match"]
+ft.add_scatter(x=mm_["date"], y=mm_["player"], mode="markers", name="Match", marker=dict(symbol="diamond", size=15, color=ui.GOLD),
+               customdata=mm_[["source", "minutes"]], hovertemplate="%{y}<br>%{x|%a %d %b} match · %{customdata[0]}<br>%{customdata[1]:.0f} min<extra></extra>")
+nm_ = m28[m28["near_max_efforts"] > 0]
+ft.add_scatter(x=nm_["date"], y=nm_["player"], mode="markers", name=f"Effort ≥{th.near_max_pct:g}% of tested max",
+               marker=dict(symbol="star", size=13, color="#E07A5F", line=dict(width=1, color="#0A0A0A")),
+               customdata=nm_[["source", "near_max_efforts", "pct_test_speed"]],
+               hovertemplate="%{y}<br>%{x|%a %d %b} · %{customdata[0]}<br>%{customdata[1]:.0f} efforts, top speed %{customdata[2]:.0f}% of tested<extra></extra>")
+ft.add_scatter(x=[None], y=[None], mode="markers", name="Any session", marker=dict(symbol="line-ns", size=16, line=dict(width=2, color="#5A5A5A")))
+ft.update_layout(yaxis=dict(autorange="reversed", title=None), xaxis=dict(tickformat="%d %b", range=[ref - pd.Timedelta(days=28), ref + pd.Timedelta(days=1)]),
+                 legend=dict(orientation="h", y=-0.3, x=0))
+st.plotly_chart(ui.style(ft, 150 + 60 * len(players)), width="stretch")
+st.dataframe(ds.rename(columns=lambda c: c if c == "player" else c + " (days ago)").pipe(ui.nice), hide_index=True, width="stretch")
+st.caption("Useful on day one of a camp: who hasn't played recently, and who hasn't been near their top speed. An empty cell means "
+           "it isn't in the data at all, or there's no tested max speed.")
 st.caption("Enter or change testing data on each player's profile, or in Player details above. Empty cells: no test value, or no "
            "heart rate in that player's exports.")
 
