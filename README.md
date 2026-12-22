@@ -1,5 +1,7 @@
 # GPS Passport
 
+**Try the demo:** [gps-passport.streamlit.app](https://gps-passport.streamlit.app/) (made-up sample data only, so never upload real players' files to it). **The course:** [course/](course/).
+
 One view of a player's running, whichever club or GPS system recorded it.
 
 International call-ups and loan players arrive with GPS data from clubs that use different systems and different speed bands, so their reports never line up. GPS Passport takes each club's **raw export** and recalculates every session with **one set of thresholds**, so you compare like with like: the player's last four weeks at their club next to what they do in camp, or a loan player's week next to what they'd do at the parent club.
